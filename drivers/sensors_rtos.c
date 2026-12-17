@@ -48,6 +48,28 @@ uint16_t crc16_modbus(const uint8_t *buf, uint16_t len) {
 }
 
 /* Quét bus I2C1 lúc khởi động (ghi nhận mọi địa chỉ đang cắm, đồng thời giữ địa chỉ mặc định để plug-and-play) */
+/* ====== Danh gia VOC tuong doi: SRAW cang GIAM so voi nen cua phong thi VOC cang CAO ======
+ * (SGP40: khong khi sach ~ SRAW cao, co VOC -> SRAW tut). Day la heuristic don gian,
+ * khong phai Sensirion VOC Index. Nen duoc hoc cham (~10 phut), 2 phut dau hoc nhanh. */
+volatile uint8_t g_voc_level = 0;
+static int32_t  s_voc_base_x16 = 0;
+static uint32_t s_voc_n = 0;
+
+static void voc_update(uint32_t sraw) {
+    int32_t x16 = (int32_t)(sraw << 4);
+    if (s_voc_n == 0U) s_voc_base_x16 = x16;
+    int32_t div = (s_voc_n < 120U) ? 20 : 600;
+    s_voc_base_x16 += (x16 - s_voc_base_x16) / div;
+    s_voc_n++;
+
+    int32_t base = s_voc_base_x16 >> 4;
+    int32_t drop_pct = (base > 0) ? (((base - (int32_t)sraw) * 100) / base) : 0;
+    if (s_voc_n < 120U)      g_voc_level = 0;      /* dang lam nong / hoc nen */
+    else if (drop_pct >= 15) g_voc_level = 2;
+    else if (drop_pct >= 7)  g_voc_level = 1;
+    else                     g_voc_level = 0;
+}
+
 void sensors_bus_scan_init(void) {
     uint8_t *addr_bytes = (uint8_t *)g_diag.i2c_found_addrs;
     uint32_t cnt = 0;
@@ -178,6 +200,7 @@ void Task_SGP40(void *arg) {
             }
             if (rd == 0 && sensirion_crc8(&d[0], 2) == d[2]) {
                 g_diag.sgp40_sraw   = ((uint32_t)d[0] << 8) | d[1];
+                voc_update(g_diag.sgp40_sraw);
                 g_diag.online_mask |= SENS_BIT_SGP40;
                 rtos_event_set(&g_sensor_events, SENS_BIT_SGP40);
             }
@@ -406,7 +429,7 @@ void Task_ZH03B(void *arg) {
     rtos_delay(80);
     usart2_send(cmd_active, 9);
 
-    uint8_t state = 0, idx = 0, frame[24];
+    uint8_t state = 0, idx = 0, total = 0, frame[32];
     uint32_t last_wake = rtos_now();
 
     while (1) {
@@ -422,12 +445,19 @@ void Task_ZH03B(void *arg) {
                     break;
                 case 2:
                     frame[idx++] = b;
-                    if (idx >= 24U) {
+                    if (idx == 4U) {
+                        /* Do dai khung = 4 + truong LEN: ZH03B gui 24 byte (0x14) hoac 32 byte (0x1C) */
+                        if (frame[2] == 0x00U && (frame[3] == 0x14U || frame[3] == 0x1CU)) {
+                            total = (uint8_t)(4U + frame[3]);
+                        } else {
+                            state = 0;
+                        }
+                    } else if (idx > 4U && idx >= total) {
                         uint16_t sum = 0;
-                        for (int i = 0; i < 22; i++) sum += frame[i];
-                        uint16_t ck = (uint16_t)(((uint16_t)frame[22] << 8) | frame[23]);
+                        for (int i = 0; i < (int)total - 2; i++) sum += frame[i];
+                        uint16_t ck = (uint16_t)(((uint16_t)frame[total - 2U] << 8) | frame[total - 1U]);
                         state = 0;
-                        if (frame[2] == 0x00U && frame[3] == 0x14U && sum == ck) {
+                        if (sum == ck) {
                             g_diag.zh03b_pm1   = ((uint32_t)frame[10] << 8) | frame[11];
                             g_diag.zh03b_pm25  = ((uint32_t)frame[12] << 8) | frame[13];
                             g_diag.zh03b_pm10  = ((uint32_t)frame[14] << 8) | frame[15];

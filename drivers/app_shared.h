@@ -26,6 +26,12 @@
 #define HB_CORE_MASK            ((1U << 6) | (1U << 7) | (1U << 8))
 
 /* ====== Bitmask Cờ Hệ thống (g_sys_events) ====== */
+/* 1 = luon bat man hinh (tam thoi, de test); 0 = tu tat den nen sau 60 s */
+#define SCREEN_ALWAYS_ON        1
+
+/* Muc VOC tuong doi (so voi nen cua chinh phong): 0 = GOOD, 1 = FAIR, 2 = HIGH */
+extern volatile uint8_t g_voc_level;
+
 #define SYS_EVT_USER_WAKE       (1U << 0)   /* Nút nhấn PA0 (EXTI0) */
 #define SYS_EVT_LCD_REFRESH     (1U << 1)   /* Có gói mới cần cập nhật LCD */
 #define SYS_EVT_ALARM           (1U << 2)   /* Cảnh báo vượt ngưỡng không khí */

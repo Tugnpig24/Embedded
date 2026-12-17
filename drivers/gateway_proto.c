@@ -71,7 +71,7 @@ void Task_Monitor(void *arg) {
             if ((pkt.online_mask & SENS_BIT_ZH03B)    && pkt.zh03b_pm25 > 50U)      alarms |= ALARM_HIGH_PM25;
             if ((pkt.online_mask & SENS_BIT_SENSEAIR) && pkt.s8_co2_ppm > 1000U)    alarms |= ALARM_HIGH_CO2;
             if ((pkt.online_mask & SENS_BIT_SHT31)    && pkt.sht31_temp_x100 > 3800) alarms |= ALARM_HIGH_TEMP;
-            if ((pkt.online_mask & SENS_BIT_SGP40)    && pkt.sgp40_sraw > 32000U)   alarms |= ALARM_HIGH_VOC;
+            if ((pkt.online_mask & SENS_BIT_SGP40)    && g_voc_level >= 2U)         alarms |= ALARM_HIGH_VOC;
 
             g_diag.alarm_mask = alarms;
             if (alarms) {
@@ -89,7 +89,7 @@ void Task_Monitor(void *arg) {
             rtos_event_clear(&g_sys_events, SYS_EVT_USER_WAKE | SYS_EVT_POWER_SAVE);
             last_active_ms = now;
             board_lcd_backlight(1);
-        } else if ((now - last_active_ms) >= 60000U) {
+        } else if (!SCREEN_ALWAYS_ON && (now - last_active_ms) >= 60000U) {
             /* Sau 60s không nhấn nút & không có cảnh báo -> tắt đèn nền LCD (~60mA tiết kiệm!) */
             rtos_event_set(&g_sys_events, SYS_EVT_POWER_SAVE);
             board_lcd_backlight(0);

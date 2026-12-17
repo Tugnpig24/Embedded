@@ -122,7 +122,7 @@ void ili9341_init(void) {
     lcd_cmd(0xC1U); lcd_data(0x10U);               /* Power Control 2: SAP/BT */
     lcd_cmd(0xC5U); lcd_data(0x3EU); lcd_data(0x28U); /* VCM Control 1 */
     lcd_cmd(0xC7U); lcd_data(0x86U);               /* VCM Control 2 */
-    lcd_cmd(0x36U); lcd_data(0x28U);               /* MADCTL: Landscape 320x240 BGR */
+    lcd_cmd(0x36U); lcd_data(0xE8U);               /* MADCTL: Landscape 320x240 BGR, xoay 180 do */
     lcd_cmd(0x3AU); lcd_data(0x55U);               /* Pixel Format: RGB565 16-bit */
     lcd_cmd(0xB1U); lcd_data(0x00U); lcd_data(0x18U); /* Frame Rate */
     lcd_cmd(0xB6U); lcd_data(0x08U); lcd_data(0x82U); lcd_data(0x27U);
@@ -241,4 +241,47 @@ void ili9341_draw_fixed2(uint16_t x, uint16_t y, int32_t val_x100,
     out[pos++] = (char)('0' + (frac % 10));
     out[pos]   = '\0';
     ili9341_draw_str(x, y, out, fg, bg, scale);
+}
+
+/* ====== Ve so co dem dau cach den du width ky tu: ghi de so cu trong 1 lan ve, khong chop ====== */
+static void draw_padded(uint16_t x, uint16_t y, const char *in, uint8_t width,
+                        uint16_t fg, uint16_t bg, uint8_t scale) {
+    char out[20];
+    uint8_t n = 0;
+    while (in[n] && n < width && n < 19) { out[n] = in[n]; n++; }
+    while (n < width && n < 19) out[n++] = ' ';
+    out[n] = '\0';
+    ili9341_draw_str(x, y, out, fg, bg, scale);
+}
+
+void ili9341_draw_int_w(uint16_t x, uint16_t y, int32_t val, uint8_t width,
+                        uint16_t fg, uint16_t bg, uint8_t scale) {
+    char buf[14], out[14];
+    int i = 0, j = 0;
+    uint8_t neg = 0;
+    if (val < 0) { neg = 1; val = -val; }
+    if (val == 0) buf[i++] = '0';
+    while (val > 0) { buf[i++] = (char)('0' + (val % 10)); val /= 10; }
+    if (neg) buf[i++] = '-';
+    while (i > 0) out[j++] = buf[--i];
+    out[j] = '\0';
+    draw_padded(x, y, out, width, fg, bg, scale);
+}
+
+void ili9341_draw_fixed2_w(uint16_t x, uint16_t y, int32_t val_x100, uint8_t width,
+                           uint16_t fg, uint16_t bg, uint8_t scale) {
+    char out[16];
+    int pos = 0;
+    if (val_x100 < 0) { out[pos++] = '-'; val_x100 = -val_x100; }
+    int32_t whole = val_x100 / 100, frac = val_x100 % 100;
+    char tmp[10];
+    int i = 0;
+    if (whole == 0) tmp[i++] = '0';
+    while (whole > 0) { tmp[i++] = (char)('0' + (whole % 10)); whole /= 10; }
+    while (i > 0) out[pos++] = tmp[--i];
+    out[pos++] = '.';
+    out[pos++] = (char)('0' + (frac / 10));
+    out[pos++] = (char)('0' + (frac % 10));
+    out[pos] = '\0';
+    draw_padded(x, y, out, width, fg, bg, scale);
 }

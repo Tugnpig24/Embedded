@@ -33,6 +33,16 @@ static uint32_t stk_lcd[256];       /* 1024 B (buffer ký tự DMA) */
  * TASK 10: Task_LCD (2.4" TFT SPI 240x320 v1.3 - Landscape 320x240 Dashboard)
  * Vẽ 6 thẻ cảm biến + Header Node/Gateway Ping + Thanh trạng thái RTOS
  * ========================================================================= */
+/* ====== Luoi 6 the dong nhat: tieu de / gia tri 1 / nhan 1 / gia tri 2 / nhan 2 ====== */
+#define CARD_X(i)  ((uint16_t)(4U + ((i) % 3U) * 105U))
+#define CARD_Y(i)  ((uint16_t)(30U + ((i) / 3U) * 94U))
+#define VAL_X(i)   ((uint16_t)(CARD_X(i) + 8U))
+#define V1_Y(i)    ((uint16_t)(CARD_Y(i) + 20U))
+#define U1_Y(i)    ((uint16_t)(CARD_Y(i) + 39U))
+#define V2_Y(i)    ((uint16_t)(CARD_Y(i) + 54U))
+#define U2_Y(i)    ((uint16_t)(CARD_Y(i) + 73U))
+#define VAL_W      7U   /* so ky tu toi da moi gia tri (cap 2 = 12 px/ky tu) */
+
 static void draw_static_layout(void) {
     ili9341_fill_rect(0, 0, 320, 240, RGB565_DARKBG);
 
@@ -41,19 +51,51 @@ static void draw_static_layout(void) {
     ili9341_draw_str(6, 5, "STM32 RTOS NODE-", RGB565_CYAN, RGB565_NAVY, 2);
     ili9341_draw_int(198, 5, (int32_t)g_diag.node_id, RGB565_YELLOW, RGB565_NAVY, 2);
 
-    /* 6 Card khung (2 hàng x 3 cột, mỗi ô 102x90) */
-    const char *titles[6] = {"SHT31 T/RH", "ZH03B PM2.5", "S8 CO2 PPM",
-                             "SGP40 VOC",  "BME680 HPA",  "BH1750 LUX"};
+    const char *titles[6] = {"SHT31",     "ZH03B",      "SENSEAIR S8",
+                             "SGP40",     "BME680",     "BH1750"};
+    const char *unit1[6]  = {"TEMP C",    "PM2.5 UG/M3", "CO2 PPM",
+                             "VOC RAW",   "PRESS HPA",   "LIGHT LUX"};
+    const char *unit2[6]  = {"HUMIDITY %", "PM10 UG/M3", "CO2 LEVEL",
+                             "VOC LEVEL", "GAS KOHM",    "LIGHT LEVEL"};
     for (uint8_t i = 0; i < 6; i++) {
-        uint16_t cx = (uint16_t)(4U + (i % 3U) * 105U);
-        uint16_t cy = (uint16_t)(30U + (i / 3U) * 94U);
-        ili9341_fill_rect(cx, cy, 102, 88, RGB565_CARD);
-        ili9341_draw_str((uint16_t)(cx + 6U), (uint16_t)(cy + 6U),
+        ili9341_fill_rect(CARD_X(i), CARD_Y(i), 102, 88, RGB565_CARD);
+        ili9341_draw_str((uint16_t)(CARD_X(i) + 6U), (uint16_t)(CARD_Y(i) + 6U),
                          titles[i], RGB565_CYAN, RGB565_CARD, 1);
+        ili9341_draw_str(VAL_X(i), U1_Y(i), unit1[i], RGB565_GRAY, RGB565_CARD, 1);
+        ili9341_draw_str(VAL_X(i), U2_Y(i), unit2[i], RGB565_GRAY, RGB565_CARD, 1);
     }
 
     /* Footer bar */
     ili9341_fill_rect(0, 222, 320, 18, RGB565_NAVY);
+    ili9341_draw_str(6, 227, "UP:     S PKT:     PING:    ", RGB565_WHITE, RGB565_NAVY, 1);
+}
+
+static void card_offline(uint8_t i) {
+    ili9341_draw_str(VAL_X(i), V1_Y(i), "OFFLINE", RGB565_RED, RGB565_CARD, 2);
+    ili9341_draw_str(VAL_X(i), V2_Y(i), "       ", RGB565_WHITE, RGB565_CARD, 2);
+}
+
+/* Chan doan tam thoi cho o BME680 khi OFFLINE: chip id doc duoc + danh sach dia chi I2C quet luc boot */
+static void hex2(char *o, uint8_t v) {
+    const char *h = "0123456789ABCDEF";
+    o[0] = h[v >> 4]; o[1] = h[v & 15U];
+}
+static void bme_diag(void) {
+    char l1[12] = "ID:       ";
+    char l2[16] = "SCAN:           ";
+    hex2(&l1[3], (uint8_t)g_diag.bme680_chip_id);
+    l1[5] = ' ';
+    const uint8_t *ad = (const uint8_t *)g_diag.i2c_found_addrs;
+    uint32_t n = g_diag.i2c_found_count; if (n > 4U) n = 4U;
+    l2[5] = (char)('0' + n); l2[6] = ' ';
+    for (uint32_t k = 0; k < 3U && k < n; k++) { hex2(&l2[7U + k * 3U], ad[k]); }
+    l1[11] = 0; l2[15] = 0;
+    ili9341_draw_str(VAL_X(4), (uint16_t)(V2_Y(4) - 2U), l1, RGB565_YELLOW, RGB565_CARD, 1);
+    ili9341_draw_str(VAL_X(4), (uint16_t)(V2_Y(4) + 7U), l2, RGB565_YELLOW, RGB565_CARD, 1);
+}
+
+static void card_status(uint8_t i, const char *txt7, uint16_t col) {
+    ili9341_draw_str(VAL_X(i), V2_Y(i), txt7, col, RGB565_CARD, 2);
 }
 
 void Task_LCD(void *arg) {
@@ -80,70 +122,57 @@ void Task_LCD(void *arg) {
             ili9341_draw_str(242, 8, "GW:WAIT", RGB565_YELLOW, RGB565_NAVY, 1);
         }
 
-        /* Ô 1: SHT31 (Temp & RH) */
+        /* Ô 0: SHT31 (Nhiet do & Do am) */
         if (p.online_mask & SENS_BIT_SHT31) {
-            ili9341_draw_str(10, 46, "        ", RGB565_WHITE, RGB565_CARD, 2);
-            ili9341_draw_fixed2(10, 46, p.sht31_temp_x100, RGB565_GREEN, RGB565_CARD, 2);
-            ili9341_draw_str(10, 76, "RH:       ", RGB565_GRAY, RGB565_CARD, 1);
-            ili9341_draw_fixed2(34, 76, (int32_t)p.sht31_rh_x100, RGB565_WHITE, RGB565_CARD, 1);
-        } else {
-            ili9341_draw_str(10, 52, "OFFLINE", RGB565_RED, RGB565_CARD, 1);
-        }
+            uint16_t col = (p.sht31_temp_x100 > 3800) ? RGB565_RED : RGB565_GREEN;
+            ili9341_draw_fixed2_w(VAL_X(0), V1_Y(0), p.sht31_temp_x100, VAL_W, col, RGB565_CARD, 2);
+            ili9341_draw_fixed2_w(VAL_X(0), V2_Y(0), (int32_t)p.sht31_rh_x100, VAL_W, RGB565_WHITE, RGB565_CARD, 2);
+        } else card_offline(0);
 
-        /* Ô 2: Winsen ZH03B (PM2.5 & PM10) */
+        /* Ô 1: ZH03B (PM2.5 & PM10) */
         if (p.online_mask & SENS_BIT_ZH03B) {
             uint16_t col = (p.zh03b_pm25 > 50U) ? RGB565_RED : RGB565_GREEN;
-            ili9341_draw_str(115, 46, "      ", col, RGB565_CARD, 2);
-            ili9341_draw_int(115, 46, (int32_t)p.zh03b_pm25, col, RGB565_CARD, 2);
-            ili9341_draw_str(115, 76, "PM10:     ", RGB565_GRAY, RGB565_CARD, 1);
-            ili9341_draw_int(151, 76, (int32_t)p.zh03b_pm10, RGB565_WHITE, RGB565_CARD, 1);
-        } else {
-            ili9341_draw_str(115, 52, "OFFLINE", RGB565_RED, RGB565_CARD, 1);
-        }
+            ili9341_draw_int_w(VAL_X(1), V1_Y(1), (int32_t)p.zh03b_pm25, VAL_W, col, RGB565_CARD, 2);
+            ili9341_draw_int_w(VAL_X(1), V2_Y(1), (int32_t)p.zh03b_pm10, VAL_W, RGB565_WHITE, RGB565_CARD, 2);
+        } else card_offline(1);
 
-        /* Ô 3: SenseAir S8 (CO2 ppm) */
+        /* Ô 2: SenseAir S8 (CO2 ppm + muc danh gia) */
         if (p.online_mask & SENS_BIT_SENSEAIR) {
             uint16_t col = (p.s8_co2_ppm > 1000U) ? RGB565_RED : RGB565_GREEN;
-            ili9341_draw_str(220, 46, "      ", col, RGB565_CARD, 2);
-            ili9341_draw_int(220, 46, (int32_t)p.s8_co2_ppm, col, RGB565_CARD, 2);
-            ili9341_draw_str(220, 76, "NDIR PPM", RGB565_GRAY, RGB565_CARD, 1);
-        } else {
-            ili9341_draw_str(220, 52, "OFFLINE", RGB565_RED, RGB565_CARD, 1);
-        }
+            ili9341_draw_int_w(VAL_X(2), V1_Y(2), (int32_t)p.s8_co2_ppm, VAL_W, col, RGB565_CARD, 2);
+            if (p.s8_co2_ppm > 1000U)      card_status(2, "HIGH   ", RGB565_RED);
+            else if (p.s8_co2_ppm > 800U)  card_status(2, "FAIR   ", RGB565_YELLOW);
+            else                           card_status(2, "GOOD   ", RGB565_GREEN);
+        } else card_offline(2);
 
-        /* Ô 4: SGP40 (VOC Raw) */
+        /* Ô 3: SGP40 (VOC raw + muc danh gia) */
         if (p.online_mask & SENS_BIT_SGP40) {
-            ili9341_draw_str(10, 140, "      ", RGB565_YELLOW, RGB565_CARD, 2);
-            ili9341_draw_int(10, 140, (int32_t)p.sgp40_sraw, RGB565_YELLOW, RGB565_CARD, 2);
-            ili9341_draw_str(10, 170, "RAW TICKS", RGB565_GRAY, RGB565_CARD, 1);
-        } else {
-            ili9341_draw_str(10, 146, "OFFLINE", RGB565_RED, RGB565_CARD, 1);
-        }
+            uint8_t lv = g_voc_level;
+            uint16_t col = (lv >= 2U) ? RGB565_RED : (lv == 1U) ? RGB565_YELLOW : RGB565_GREEN;
+            ili9341_draw_int_w(VAL_X(3), V1_Y(3), (int32_t)p.sgp40_sraw, VAL_W, col, RGB565_CARD, 2);
+            if (lv >= 2U)      card_status(3, "HIGH   ", RGB565_RED);
+            else if (lv == 1U) card_status(3, "FAIR   ", RGB565_YELLOW);
+            else               card_status(3, "GOOD   ", RGB565_GREEN);
+        } else card_offline(3);
 
-        /* Ô 5: BME680 (Áp suất hPa & Gas) */
+        /* Ô 4: BME680 (Ap suat hPa & Gas kOhm) */
         if (p.online_mask & SENS_BIT_BME680) {
-            ili9341_draw_str(115, 140, "      ", RGB565_GREEN, RGB565_CARD, 2);
-            ili9341_draw_int(115, 140, (int32_t)(p.bme680_press_pa / 100U), RGB565_GREEN, RGB565_CARD, 2);
-            ili9341_draw_str(115, 170, "G:        ", RGB565_GRAY, RGB565_CARD, 1);
-            ili9341_draw_int(129, 170, (int32_t)(p.bme680_gas_ohm / 1000U), RGB565_WHITE, RGB565_CARD, 1);
-        } else {
-            ili9341_draw_str(115, 146, "OFFLINE", RGB565_RED, RGB565_CARD, 1);
-        }
+            ili9341_draw_int_w(VAL_X(4), V1_Y(4), (int32_t)(p.bme680_press_pa / 100U), VAL_W, RGB565_GREEN, RGB565_CARD, 2);
+            ili9341_draw_int_w(VAL_X(4), V2_Y(4), (int32_t)(p.bme680_gas_ohm / 1000U), VAL_W, RGB565_WHITE, RGB565_CARD, 2);
+        } else { card_offline(4); bme_diag(); }
 
-        /* Ô 6: BH1750 (Lux) */
+        /* Ô 5: BH1750 (Lux + muc danh gia) */
         if (p.online_mask & SENS_BIT_BH1750) {
-            ili9341_draw_str(220, 140, "      ", RGB565_YELLOW, RGB565_CARD, 2);
-            ili9341_draw_int(220, 140, (int32_t)p.bh1750_lux, RGB565_YELLOW, RGB565_CARD, 2);
-            ili9341_draw_str(220, 170, "LIGHT LX", RGB565_GRAY, RGB565_CARD, 1);
-        } else {
-            ili9341_draw_str(220, 146, "OFFLINE", RGB565_RED, RGB565_CARD, 1);
-        }
+            ili9341_draw_int_w(VAL_X(5), V1_Y(5), (int32_t)p.bh1750_lux, VAL_W, RGB565_GREEN, RGB565_CARD, 2);
+            if (p.bh1750_lux < 50U)        card_status(5, "DARK   ", RGB565_GRAY);
+            else if (p.bh1750_lux < 1000U) card_status(5, "INDOOR ", RGB565_WHITE);
+            else                           card_status(5, "BRIGHT ", RGB565_YELLOW);
+        } else card_offline(5);
 
         /* Footer: Uptime giây + Số gói đóng + PING + Trạng thái */
-        ili9341_draw_str(6, 227, "UP:     S PKT:     PING:    ", RGB565_WHITE, RGB565_NAVY, 1);
-        ili9341_draw_int(24, 227, (int32_t)(rtos_now() / 1000U), RGB565_YELLOW, RGB565_NAVY, 1);
-        ili9341_draw_int(90, 227, (int32_t)g_diag.packed_count, RGB565_CYAN, RGB565_NAVY, 1);
-        ili9341_draw_int(150, 227, (int32_t)g_diag.gw_ping_tx, RGB565_CYAN, RGB565_NAVY, 1);
+        ili9341_draw_int_w(24, 227, (int32_t)(rtos_now() / 1000U), 5, RGB565_YELLOW, RGB565_NAVY, 1);
+        ili9341_draw_int_w(90, 227, (int32_t)g_diag.packed_count, 5, RGB565_CYAN, RGB565_NAVY, 1);
+        ili9341_draw_int_w(150, 227, (int32_t)g_diag.gw_ping_tx, 4, RGB565_CYAN, RGB565_NAVY, 1);
 
         if (p.alarm_mask) {
             ili9341_draw_str(236, 227, "ALARM! ", RGB565_RED, RGB565_NAVY, 1);

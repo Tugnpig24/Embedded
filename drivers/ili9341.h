@@ -29,4 +29,9 @@ void ili9341_draw_int(uint16_t x, uint16_t y, int32_t val,
 void ili9341_draw_fixed2(uint16_t x, uint16_t y, int32_t val_x100,
                          uint16_t fg, uint16_t bg, uint8_t scale);
 
+void ili9341_draw_int_w(uint16_t x, uint16_t y, int32_t val, uint8_t width,
+                        uint16_t fg, uint16_t bg, uint8_t scale);
+void ili9341_draw_fixed2_w(uint16_t x, uint16_t y, int32_t val_x100, uint8_t width,
+                           uint16_t fg, uint16_t bg, uint8_t scale);
+
 #endif
