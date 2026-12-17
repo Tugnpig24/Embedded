@@ -2,9 +2,9 @@
 #include "stm32f103_regs.h"
 #include "rtos.h"
 
-/* Điều khiển chân PA4 (CS), PB12 (DC), PB13 (RST) trực tiếp qua BSRR */
-#define LCD_CS_LOW()    (GPIOA_BSRR = (1U << (4 + 16)))
-#define LCD_CS_HIGH()   (GPIOA_BSRR = (1U << 4))
+/* Điều khiển chân PB4 (CS), PB12 (DC), PB13 (RST) trực tiếp qua BSRR */
+#define LCD_CS_LOW()    (GPIOB_BSRR = (1U << (4 + 16)))
+#define LCD_CS_HIGH()   (GPIOB_BSRR = (1U << 4))
 #define LCD_DC_CMD()    (GPIOB_BSRR = (1U << (12 + 16)))
 #define LCD_DC_DATA()   (GPIOB_BSRR = (1U << 12))
 #define LCD_RST_LOW()   (GPIOB_BSRR = (1U << (13 + 16)))

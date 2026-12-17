@@ -18,6 +18,7 @@
 #define RCC_APB1ENR     REG32(0x4002101CU)
 
 /* ====== AFIO & EXTI ====== */
+#define AFIO_MAPR       REG32(0x40010004U)
 #define AFIO_EXTICR1    REG32(0x40010008U)
 #define EXTI_IMR        REG32(0x40010400U)
 #define EXTI_RTSR       REG32(0x40010408U)

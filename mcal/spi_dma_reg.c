@@ -9,12 +9,15 @@ void spi1_dma_init(void) {
     rtos_event_init(&s_dma_ev);
 
     RCC_AHBENR  |= (1U << 0);                   /* DMA1EN */
-    RCC_APB2ENR |= (1U << 2) | (1U << 3) | (1U << 12); /* IOPAEN | IOPBEN | SPI1EN */
+    RCC_APB2ENR |= (1U << 0) | (1U << 2) | (1U << 3) | (1U << 12); /* AFIO | IOPA | IOPB | SPI1EN */
 
-    /* PA4 (LCD_CS): Output PP 50MHz, PA5 (SCK): AF-PP 50MHz, PA7 (MOSI): AF-PP 50MHz */
-    GPIOA_CRL &= ~((0xFU << 16) | (0xFU << 20) | (0xFU << 28));
-    GPIOA_CRL |=  ((0x3U << 16) | (0xBU << 20) | (0xBU << 28));
-    GPIOA_BSRR =  (1U << 4);                    /* CS HIGH */
+    /* Remap SPI1 -> PB3 (SCK), PB4 (MISO, dung lam CS), PB5 (MOSI); giu SWD, giai phong PB3/PB4/PA15 */
+    AFIO_MAPR = (AFIO_MAPR & ~(7U << 24)) | (2U << 24) | 1U;  /* SWJ_CFG=010 | SPI1_REMAP=1 */
+
+    /* PB3 (SCK): AF-PP 50MHz, PB4 (LCD_CS): Output PP 50MHz, PB5 (MOSI): AF-PP 50MHz */
+    GPIOB_CRL &= ~((0xFU << 12) | (0xFU << 16) | (0xFU << 20));
+    GPIOB_CRL |=  ((0xBU << 12) | (0x3U << 16) | (0xBU << 20));
+    GPIOB_BSRR =  (1U << 4);                    /* CS HIGH */
 
     /* PB12 (LCD_DC), PB13 (LCD_RST): Output PP 50MHz */
     GPIOB_CRH &= ~((0xFU << 16) | (0xFU << 20));
