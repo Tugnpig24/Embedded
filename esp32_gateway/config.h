@@ -29,5 +29,5 @@ constexpr uint16_t TB_HTTP_PORT = 443;
 constexpr uint32_t HTTP_TIMEOUT_MS = 5000;
 constexpr size_t HTTP_JSON_BUF = 512;
 // Chu ky day len cloud (ms): ESP32 lay TRUNG BINH cac khung trong cua so roi day 1 lan; doi trang thai canh bao thi day ngay.
-// Demo 10 s; trien khai that nen 60 000 ms (RESET Air Grade A: >= 1 lan/phut; WELL v2 <= 10 phut) - xem docs/timing/PROPOSAL.md.
-constexpr uint32_t CLOUD_PUSH_MS = 10000;       // JSON phang toi da ~ 300 B (6 cam bien)
+// Demo 16 s (= 4 chu ky STM); trien khai that nen 60 000 ms (RESET Air Grade A: >= 1 lan/phut; WELL v2 <= 10 phut) - xem docs/timing/PROPOSAL.md.
+constexpr uint32_t CLOUD_PUSH_MS = 16000;       // JSON phang toi da ~ 300 B (6 cam bien)

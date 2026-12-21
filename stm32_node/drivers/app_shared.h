@@ -31,6 +31,8 @@
 
 /* Muc VOC tuong doi (so voi nen cua chinh phong): 0 = GOOD, 1 = FAIR, 2 = HIGH */
 extern volatile uint8_t g_voc_level;
+extern volatile uint32_t g_time_sod;    /* giay trong ngay (gio dia phuong) do ESP32 gui; 0xFFFFFFFF = chua co */
+extern volatile uint32_t g_time_at_ms;  /* rtos_now() luc nhan moc gio tren */
 
 #define SYS_EVT_USER_WAKE       (1U << 0)   /* Nút nhấn PA0 (EXTI0) */
 #define SYS_EVT_LCD_REFRESH     (1U << 1)   /* Có gói mới cần cập nhật LCD */

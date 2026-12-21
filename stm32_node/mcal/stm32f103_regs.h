@@ -127,6 +127,7 @@ void     spi1_dma_transfer16(const uint16_t *src, uint16_t count, uint8_t mem_in
 void     board_io_init(void);
 uint8_t  board_get_node_id(void);
 void     board_led_toggle(void);
+void     board_alarm_led(uint8_t state);   /* PB9: LED canh bao ngoai (noi qua tro 330R toi GND), 1 = sang */
 void     board_lcd_backlight(uint8_t on);
 void     board_lcd_set_brightness(uint8_t percent);   /* 0..100 %, PWM TIM4_CH3 */
 void     iwdg_init_6s(void);

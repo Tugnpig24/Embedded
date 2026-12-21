@@ -64,6 +64,11 @@ void board_io_init(void) {
     GPIOC_CRH |=  (0x2U << 20);
     GPIOC_BSRR =  (1U << 13);
 
+    /* PB9: LED canh bao ngoai (active HIGH), tat luc boot. Output push-pull 2 MHz */
+    GPIOB_CRH &= ~(0xFU << 4);
+    GPIOB_CRH |=  (0x2U << 4);
+    GPIOB_BSRR =  (1U << (9 + 16));
+
     /* PB8: LCD Backlight LED (nối chân LED của 2.4" TFT v1.3 -> Q1 transistor có sẵn trên màn!)
      * Điều sáng bằng PWM (TIM4 + ngắt, xem trên). PB8 là GPIO Push-Pull thường, bật sáng trước khi timer chạy. */
     GPIOB_CRH &= ~(0xFU << 0);
@@ -91,6 +96,10 @@ void board_io_init(void) {
 uint8_t board_get_node_id(void) {
     /* PB15 kéo GND -> Node 1 (0x01), để hở Pull-Up -> Node 2 (0x02) */
     return (GPIOB_IDR & (1U << 15)) ? 0x02U : 0x01U;
+}
+
+void board_alarm_led(uint8_t state) {
+    GPIOB_BSRR = state ? (1U << 9) : (1U << (9 + 16));
 }
 
 void board_led_toggle(void) {

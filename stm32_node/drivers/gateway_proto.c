@@ -40,8 +40,8 @@ void Task_Packager(void *arg) {
         /* 1. Ném tới Task Giám sát qua Queue_ToMonitor */
         (void)rtos_queue_send(&g_q_monitor, &pkt, 0);
 
-        /* 2. Ném tới Task Truyền thông Gateway mỗi 2000 ms qua Queue_ToGateway */
-        if ((now - last_gw_push_ms) >= 2000U) {
+        /* 2. Ném tới Task Truyền thông Gateway mỗi 4000 ms qua Queue_ToGateway */
+        if ((now - last_gw_push_ms) >= 4000U) {
             last_gw_push_ms = now;
             (void)rtos_queue_send(&g_q_gateway, &pkt, 0);
         }
@@ -128,6 +128,15 @@ void Task_Monitor(void *arg) {
         }
 
         board_led_toggle();
+
+        /* LED canh bao ngoai (PB9): co canh bao -> nhap nhay theo chu ky vong lap (~500 ms), khong -> tat */
+        if (g_diag.alarm_mask) {
+            static uint8_t s_alarm_phase = 0U;
+            s_alarm_phase ^= 1U;
+            board_alarm_led(s_alarm_phase);
+        } else {
+            board_alarm_led(0);
+        }
     }
 }
 
@@ -135,6 +144,9 @@ void Task_Monitor(void *arg) {
  * TASK 9: Task_Gateway (Truyền thông USART3 lên ESP32 DevKit V1 + PING/PONG)
  * Frame: [0xAA 0x55] [NODE_ID] [TYPE] [SEQ] [LEN] [PAYLOAD...] [CRC16_L CRC16_H]
  * ========================================================================= */
+volatile uint32_t g_time_sod   = 0xFFFFFFFFU;
+volatile uint32_t g_time_at_ms  = 0;
+
 static void gw_send_frame(uint8_t msg_type, uint8_t seq, const uint8_t *payload, uint8_t len) {
     uint8_t frame[48];
     if (len > 36U) len = 36U;
@@ -234,6 +246,12 @@ void Task_Gateway(void *arg) {
                         rx_state = 0;
                         if (calc == recv && (rx_frame[2] == g_diag.node_id || rx_frame[2] == 0xFFU)) {
                             uint8_t type = rx_frame[3];
+                            if ((type == MSG_TYPE_PONG || type == MSG_TYPE_ACK) && rx_len >= 4U) {
+                                /* ESP32 gui kem gio NTP: 4 byte LE = so giay trong ngay */
+                                uint32_t sod = (uint32_t)rx_frame[6] | ((uint32_t)rx_frame[7] << 8) |
+                                               ((uint32_t)rx_frame[8] << 16) | ((uint32_t)rx_frame[9] << 24);
+                                if (sod < 86400U) { g_time_at_ms = rtos_now(); g_time_sod = sod; }
+                            }
                             if (type == MSG_TYPE_PONG) {
                                 g_diag.gw_pong_rx++;
                                 g_diag.gw_last_rtt_ms = rtos_now() - ping_sent_at;

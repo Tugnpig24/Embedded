@@ -53,7 +53,18 @@ static volatile int g_last_http = 0;   // ma tra ve HTTP gan nhat (200 = OK, 401
 // ---------------------------------------------------------------- UART RX (FSM + ACK/PONG)
 static void sendReply(NodeCtx &n, uint8_t type, const gw::Frame &req) {
   uint8_t out[gw::FRAME_MAX];
-  size_t len = gw::build_frame(out, req.node_id, type, req.seq, nullptr, 0);  // echo NODE_ID + SEQ
+  // Kem gio NTP (giay trong ngay, UTC+7) de STM hien dong ho; chua dong bo thi gui khung rong
+  uint8_t pl[4];
+  size_t plen = 0;
+  time_t now = time(nullptr);
+  if (now > 1700000000) {
+    struct tm lt;
+    localtime_r(&now, &lt);
+    uint32_t sod = (uint32_t)lt.tm_hour * 3600U + (uint32_t)lt.tm_min * 60U + (uint32_t)lt.tm_sec;
+    pl[0] = (uint8_t)sod; pl[1] = (uint8_t)(sod >> 8); pl[2] = (uint8_t)(sod >> 16); pl[3] = (uint8_t)(sod >> 24);
+    plen = 4;
+  }
+  size_t len = gw::build_frame(out, req.node_id, type, req.seq, plen ? pl : nullptr, plen);  // echo NODE_ID + SEQ
   n.ser->write(out, len);
 }
 
@@ -138,7 +149,7 @@ static void taskUplink(void *) {
   g_http.setReuse(true);                                 // keep-alive: tranh bat tay TLS moi lan gui
   g_http.setTimeout(HTTP_TIMEOUT_MS);
 
-  // Moi node: bo gom trung binh cua so + moc thoi gian lan day truoc. Do day (STM 2 s), bao cao thua (CLOUD_PUSH_MS).
+  // Moi node: bo gom trung binh cua so + moc thoi gian lan day truoc. Do day (STM 4 s), bao cao thua (CLOUD_PUSH_MS).
   gw::Aggregator agg[2];
   uint32_t last_push[2] = {0, 0};
   uint8_t last_alarm[2] = {0, 0};
@@ -188,6 +199,7 @@ static void taskStatus(void *) {
     Serial.printf("[status] wifi=%s http_last=%d pub_ok=%u pub_fail=%u\n",
                   WiFi.status() == WL_CONNECTED ? "OK" : "DOWN", (int)g_last_http,
                   (unsigned)g_pub_ok, (unsigned)g_pub_fail);
+    { time_t t = time(nullptr); Serial.printf("  ntp=%s epoch=%ld\n", t > 1700000000 ? "OK" : "CHUA", (long)t); }
     for (auto &n : g_nodes)
       Serial.printf("  node %s: %s id=%u data=%u ping=%u frames_ok=%u crc_err=%u len_err=%u q_drop=%u\n", n.label,
                     n.online ? "ONLINE" : "offline", (unsigned)n.node_id, (unsigned)n.data_rx, (unsigned)n.ping_rx,
@@ -218,6 +230,7 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
+  configTime(7 * 3600, 0, "pool.ntp.org", "time.google.com");   // gio Viet Nam, de gui xuong STM hien thi
 
   xTaskCreatePinnedToCore(taskNodeRx, "rxA", 4096, &g_nodes[0], PRIO_NODE_RX, nullptr, 1);
   xTaskCreatePinnedToCore(taskNodeRx, "rxB", 4096, &g_nodes[1], PRIO_NODE_RX, nullptr, 1);

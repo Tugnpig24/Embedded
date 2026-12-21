@@ -67,31 +67,12 @@ static void draw_static_layout(void) {
 
     /* Footer bar */
     ili9341_fill_rect(0, 222, 320, 18, RGB565_NAVY);
-    ili9341_draw_str(6, 227, "UP:     S PKT:     PING:    ", RGB565_WHITE, RGB565_NAVY, 1);
+    ili9341_draw_str(6, 227, "TIME", RGB565_WHITE, RGB565_NAVY, 1);
 }
 
 static void card_offline(uint8_t i) {
     ili9341_draw_str(VAL_X(i), V1_Y(i), "OFFLINE", RGB565_RED, RGB565_CARD, 2);
     ili9341_draw_str(VAL_X(i), V2_Y(i), "       ", RGB565_WHITE, RGB565_CARD, 2);
-}
-
-/* Chan doan tam thoi cho o BME680 khi OFFLINE: chip id doc duoc + danh sach dia chi I2C quet luc boot */
-static void hex2(char *o, uint8_t v) {
-    const char *h = "0123456789ABCDEF";
-    o[0] = h[v >> 4]; o[1] = h[v & 15U];
-}
-static void bme_diag(void) {
-    char l1[12] = "ID:       ";
-    char l2[16] = "SCAN:           ";
-    hex2(&l1[3], (uint8_t)g_diag.bme680_chip_id);
-    l1[5] = ' ';
-    const uint8_t *ad = (const uint8_t *)g_diag.i2c_found_addrs;
-    uint32_t n = g_diag.i2c_found_count; if (n > 4U) n = 4U;
-    l2[5] = (char)('0' + n); l2[6] = ' ';
-    for (uint32_t k = 0; k < 3U && k < n; k++) { hex2(&l2[7U + k * 3U], ad[k]); }
-    l1[11] = 0; l2[15] = 0;
-    ili9341_draw_str(VAL_X(4), (uint16_t)(V2_Y(4) - 2U), l1, RGB565_YELLOW, RGB565_CARD, 1);
-    ili9341_draw_str(VAL_X(4), (uint16_t)(V2_Y(4) + 7U), l2, RGB565_YELLOW, RGB565_CARD, 1);
 }
 
 static void card_status(uint8_t i, const char *txt7, uint16_t col) {
@@ -159,7 +140,7 @@ void Task_LCD(void *arg) {
         if (p.online_mask & SENS_BIT_BME680) {
             ili9341_draw_int_w(VAL_X(4), V1_Y(4), (int32_t)(p.bme680_press_pa / 100U), VAL_W, RGB565_GREEN, RGB565_CARD, 2);
             ili9341_draw_int_w(VAL_X(4), V2_Y(4), (int32_t)(p.bme680_gas_ohm / 1000U), VAL_W, RGB565_WHITE, RGB565_CARD, 2);
-        } else { card_offline(4); bme_diag(); }
+        } else card_offline(4);
 
         /* Ô 5: BH1750 (Lux + muc danh gia) */
         if (p.online_mask & SENS_BIT_BH1750) {
@@ -170,14 +151,23 @@ void Task_LCD(void *arg) {
         } else card_offline(5);
 
         /* Footer: Uptime giây + Số gói đóng + PING + Trạng thái */
-        ili9341_draw_int_w(24, 227, (int32_t)(rtos_now() / 1000U), 5, RGB565_YELLOW, RGB565_NAVY, 1);
-        ili9341_draw_int_w(90, 227, (int32_t)g_diag.packed_count, 5, RGB565_CYAN, RGB565_NAVY, 1);
-        ili9341_draw_int_w(150, 227, (int32_t)g_diag.gw_ping_tx, 4, RGB565_CYAN, RGB565_NAVY, 1);
+        {   /* Gio theo ESP32 (NTP) gui xuong trong ACK/PONG; chua dong bo -> --:--:-- */
+            char tm[9] = "--:--:--";
+            uint32_t at = g_time_at_ms;
+            if (g_time_sod != 0xFFFFFFFFU) {
+                uint32_t sod = (g_time_sod + (rtos_now() - at) / 1000U) % 86400U;
+                uint32_t hh = sod / 3600U, mm = (sod / 60U) % 60U, ss = sod % 60U;
+                tm[0] = (char)('0' + hh / 10U); tm[1] = (char)('0' + hh % 10U);
+                tm[3] = (char)('0' + mm / 10U); tm[4] = (char)('0' + mm % 10U);
+                tm[6] = (char)('0' + ss / 10U); tm[7] = (char)('0' + ss % 10U);
+            }
+            ili9341_draw_str(36, 223, tm, RGB565_YELLOW, RGB565_NAVY, 2);
+        }
 
         if (p.alarm_mask) {
-            ili9341_draw_str(236, 227, "ALARM! ", RGB565_RED, RGB565_NAVY, 1);
+            ili9341_draw_str(272, 227, "ALARM! ", RGB565_RED, RGB565_NAVY, 1);
         } else {
-            ili9341_draw_str(236, 227, "NORMAL ", RGB565_GREEN, RGB565_NAVY, 1);
+            ili9341_draw_str(272, 227, "NORMAL ", RGB565_GREEN, RGB565_NAVY, 1);
         }
 
         rtos_event_set(&g_hb_events, HB_BIT_LCD);
