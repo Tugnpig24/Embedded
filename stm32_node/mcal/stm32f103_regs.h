@@ -17,6 +17,17 @@
 #define RCC_APB2ENR     REG32(0x40021018U)
 #define RCC_APB1ENR     REG32(0x4002101CU)
 
+/* ====== TIM4 (0x40000800, APB1) - PWM đèn nền LCD trên PB8 = TIM4_CH3 ====== */
+#define TIM4_CR1        REG32(0x40000800U)
+#define TIM4_DIER       REG32(0x4000080CU)
+#define TIM4_SR         REG32(0x40000810U)
+#define TIM4_EGR        REG32(0x40000814U)
+#define TIM4_CCMR2      REG32(0x4000081CU)
+#define TIM4_CCER       REG32(0x40000820U)
+#define TIM4_PSC        REG32(0x40000828U)
+#define TIM4_ARR        REG32(0x4000082CU)
+#define TIM4_CCR3       REG32(0x4000083CU)
+
 /* ====== AFIO & EXTI ====== */
 #define AFIO_MAPR       REG32(0x40010004U)
 #define AFIO_EXTICR1    REG32(0x40010008U)
@@ -117,6 +128,7 @@ void     board_io_init(void);
 uint8_t  board_get_node_id(void);
 void     board_led_toggle(void);
 void     board_lcd_backlight(uint8_t on);
+void     board_lcd_set_brightness(uint8_t percent);   /* 0..100 %, PWM TIM4_CH3 */
 void     iwdg_init_6s(void);
 void     iwdg_kick(void);
 

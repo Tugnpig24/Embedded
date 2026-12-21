@@ -1,0 +1,6 @@
+# Thong tin bi mat cua ESP32 (WiFi / ThingsBoard token) - KHONG commit
+esp32_gateway/secrets.h
+# PlatformIO / Arduino build (neu dung)
+.pio/
+.vscode/
+# LUU Y: KHONG ignore build/ va .DS_Store - AGENTS.md ghi ca hai dang duoc git theo doi.

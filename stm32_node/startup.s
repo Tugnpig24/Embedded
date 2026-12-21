@@ -56,7 +56,7 @@ g_pfnVectors:
     .word Default_Handler           /* 27: TIM1_CC */
     .word Default_Handler           /* 28: TIM2 */
     .word Default_Handler           /* 29: TIM3 */
-    .word Default_Handler           /* 30: TIM4 */
+    .word TIM4_IRQHandler           /* 30: TIM4 (PWM đèn nền LCD bằng ngắt) */
     .word Default_Handler           /* 31: I2C1_EV */
     .word Default_Handler           /* 32: I2C1_ER */
     .word Default_Handler           /* 33: I2C2_EV */
@@ -116,6 +116,9 @@ Default_Handler:
 
 .weak DMA1_Channel3_IRQHandler
 .thumb_set DMA1_Channel3_IRQHandler, Default_Handler
+
+.weak TIM4_IRQHandler
+.thumb_set TIM4_IRQHandler, Default_Handler
 
 .weak USART1_IRQHandler
 .thumb_set USART1_IRQHandler, Default_Handler

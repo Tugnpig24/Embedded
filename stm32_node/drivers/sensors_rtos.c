@@ -212,7 +212,7 @@ void Task_SGP40(void *arg) {
 }
 
 /* =========================================================================
- * TASK 3: Task_BME680 (Periodic 2000 ms - Tự động dò cả 0x76 và 0x77!)
+ * TASK 3: Task_BME680 (Periodic 3000 ms - Tự động dò cả 0x76 và 0x77!)
  * ========================================================================= */
 static int bme680_try_calib(uint8_t addr) {
     uint8_t reg = 0xD0U, id = 0;
@@ -353,7 +353,7 @@ void Task_BME680(void *arg) {
         }
 
         rtos_event_set(&g_hb_events, HB_BIT_BME680);
-        rtos_delay_until(&last_wake, 2000U);
+        rtos_delay_until(&last_wake, 3000U);   /* Bosch BME680: chế độ Low Power = 3 s/mẫu (1 Hz chỉ dùng ngắn hạn: ~12 mA, tự nóng) */
     }
 }
 

@@ -71,7 +71,8 @@ void Task_Monitor(void *arg) {
             if ((pkt.online_mask & SENS_BIT_ZH03B)    && pkt.zh03b_pm25 > 50U)      alarms |= ALARM_HIGH_PM25;
             if ((pkt.online_mask & SENS_BIT_SENSEAIR) && pkt.s8_co2_ppm > 1000U)    alarms |= ALARM_HIGH_CO2;
             if ((pkt.online_mask & SENS_BIT_SHT31)    && pkt.sht31_temp_x100 > 3800) alarms |= ALARM_HIGH_TEMP;
-            if ((pkt.online_mask & SENS_BIT_SGP40)    && g_voc_level >= 2U)         alarms |= ALARM_HIGH_VOC;
+            /* SGP40 cần < 60 s để ổn định sau khi bật nguồn (datasheet): không báo VOC trong 60 s đầu */
+            if ((pkt.online_mask & SENS_BIT_SGP40)    && g_voc_level >= 2U && rtos_now() >= 60000U) alarms |= ALARM_HIGH_VOC;
 
             g_diag.alarm_mask = alarms;
             if (alarms) {
@@ -86,8 +87,16 @@ void Task_Monitor(void *arg) {
 
         /* Xử lý nút nhấn đánh thức PA0 (EXTI0) & Power Saving đèn nền LCD (PB8) */
         if (rtos_event_get(&g_sys_events) & SYS_EVT_USER_WAKE) {
+            /* Nút PA0: nếu màn đang tắt tiết kiệm điện thì chỉ đánh thức; nếu đang sáng thì xoay vòng mức sáng PWM */
+            uint8_t was_sleeping = (rtos_event_get(&g_sys_events) & SYS_EVT_POWER_SAVE) ? 1U : 0U;
             rtos_event_clear(&g_sys_events, SYS_EVT_USER_WAKE | SYS_EVT_POWER_SAVE);
             last_active_ms = now;
+            if (!was_sleeping) {
+                static const uint8_t k_bl_levels[4] = { 100U, 60U, 30U, 15U };   /* % độ sáng */
+                static uint8_t s_bl_idx = 0U;
+                s_bl_idx = (uint8_t)((s_bl_idx + 1U) & 3U);
+                board_lcd_set_brightness(k_bl_levels[s_bl_idx]);
+            }
             board_lcd_backlight(1);
         } else if (!SCREEN_ALWAYS_ON && (now - last_active_ms) >= 60000U) {
             /* Sau 60s không nhấn nút & không có cảnh báo -> tắt đèn nền LCD (~60mA tiết kiệm!) */

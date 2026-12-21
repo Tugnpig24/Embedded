@@ -16,26 +16,32 @@ Bare-metal embedded firmware for an STM32F103 environmental sensor node running 
   - `USART3` (115200 bps, IRQ 39, ESP32 Gateway RS485): `PB10` TX, `PB11` RX, `PB1` DE/RE (LOW=RX) (`mcal/usart_reg.c`).
   - `I2C1` (silicon disabled; bit-banged open-drain ~80 kHz w/ 9-clock recovery): `PB6` SCL, `PB7` SDA (`mcal/i2c_reg.c`). Devices: SHT31 (`0x44`/`0x45`), SGP40 (`0x59`), BME680 (`0x76`/`0x77`, ID `0x61`), BH1750 (`0x23`/`0x5C`) (`drivers/sensors_rtos.c`).
   - `SPI1` + `DMA1_Channel3` (IRQ 13, ILI9341 TFT): remapped (`SPI1_REMAP=1`, `SWJ_CFG=010` keeps SWD) to `PB3` SCK, `PB4` LCD_CS (GPIO), `PB5` MOSI; plus `PB12` LCD_DC, `PB13` LCD_RST (`mcal/spi_dma_reg.c`, `drivers/ili9341.c`).
-  - Board I/O & watchdog (`mcal/pwr_iwdg_reg.c`): `PC13` LED (active LOW), `PB8` LCD backlight, `PB15` `NODE_ID` jumper (pull-up: GND=`0x01`, open=`0x02`), `PA0` wake button (`EXTI0` falling, IRQ 6). `IWDG`: PR `/64`, RLR `3750` (~6 s), halted on debug (`DBGMCU_CR` bit 8).
+  - Board I/O & watchdog (`mcal/pwr_iwdg_reg.c`): `PC13` LED (active LOW), `PB8` LCD backlight (PWM `TIM4_CH3`, 2 kHz, 4000 steps; `board_lcd_set_brightness(0..100)`), `PB15` `NODE_ID` jumper (pull-up: GND=`0x01`, open=`0x02`), `PA0` wake button (`EXTI0` falling, IRQ 6). `IWDG`: PR `/64`, RLR `3750` (~6 s), halted on debug (`DBGMCU_CR` bit 8).
 
 ## Repo Layout
+**Repo is split into `stm32_node/` (firmware), `esp32_gateway/` (ESP32 gateway) and `docs/`. All STM32 paths in this file (`main.c`, `rtos/`, `mcal/`, `drivers/`, `Makefile`, `build/`, `read_rtos.py`) are relative to `stm32_node/`.**
+
 | Path | Purpose | Key Files |
 |---|---|---|
-| `/` | Entry point, build, linker, startup, live debugger | `main.c`, `Makefile`, `linker.ld`, `startup.s`, `read_rtos.py` |
-| `rtos/` | Custom preemptive priority RTOS kernel & Cortex-M3 port | `rtos.h`, `rtos_kernel.c`, `rtos_port.s` |
-| `mcal/` | Register-level MCU peripheral drivers (no HAL/CMSIS) | `stm32f103_regs.h`, `usart_reg.c`, `i2c_reg.c`, `spi_dma_reg.c`, `pwr_iwdg_reg.c` |
-| `drivers/` | Sensors, ILI9341 display, gateway protocol, shared IPC | `app_shared.h`, `sensors_rtos.c`, `gateway_proto.c`, `ili9341.h`, `ili9341.c` |
-| `build/` | Compiled firmware outputs (tracked in git) | `firmware.elf`, `firmware.bin` |
+| `stm32_node/` | STM32F103 entry point, build, linker, startup, live debugger | `main.c`, `Makefile`, `linker.ld`, `startup.s`, `read_rtos.py` |
+| `stm32_node/rtos/` | Custom preemptive priority RTOS kernel & Cortex-M3 port | `rtos.h`, `rtos_kernel.c`, `rtos_port.s` |
+| `stm32_node/mcal/` | Register-level MCU peripheral drivers (no HAL/CMSIS) | `stm32f103_regs.h`, `usart_reg.c`, `i2c_reg.c`, `spi_dma_reg.c`, `pwr_iwdg_reg.c` |
+| `stm32_node/drivers/` | Sensors, ILI9341 display, gateway protocol, shared IPC | `app_shared.h`, `sensors_rtos.c`, `gateway_proto.c`, `ili9341.h`, `ili9341.c` |
+| `stm32_node/build/` | Compiled firmware outputs (tracked in git) | `firmware.elf`, `firmware.bin` |
+| `esp32_gateway/` | ESP32 (Arduino-ESP32 + FreeRTOS): UART from 2 STM nodes -> Wi-Fi -> HTTPS -> ThingsBoard | `esp32_gateway.ino`, `gw_proto.h/.cpp` (pure C++, host-testable), `config.h`, `secrets.example.h`, `DATAFLOW.md`, `test/` |
+| `docs/` | Course material + knowledge map | `docs/_knowledge-map/STATUS.md` |
+
+**ESP32 gateway:** protocol must stay byte-identical to `stm32_node/drivers/gateway_proto.c` (frame, 30-byte DATA payload layout, CRC16-Modbus). Host test: `sh esp32_gateway/test/run_test.sh` (compares against a copy of the STM frame builder). `esp32_gateway/secrets.h` is git-ignored: never commit Wi-Fi/ThingsBoard secrets. The sketch compiles with `arduino-cli` (core `esp32:esp32`, board `esp32:esp32:esp32`), is flashed over `/dev/cu.usbserial-0001`, and was observed running with both STM nodes (0 CRC errors) and HTTP 200 from ThingsBoard. ESP32 averages frames per node over `CLOUD_PUSH_MS` (10 s demo) and pushes at once on alarm change; STM keeps sending DATA every >=2 s (see `docs/timing/PROPOSAL.md`). VOC alarm is suppressed for the first 60 s after boot (SGP40 warm-up). Telemetry goes by ThingsBoard HTTP Device API (`POST https://<host>/api/v1/<token>/telemetry`, port 443, matching report slide 7); MQTT ports 1883/8883 of the HUST server are NOT reachable (Cloudflare). One access token per node (`TB_TOKEN_NODE1/2` in `secrets.h`); TLS uses `setInsecure()` (demo).
 
 ## Build / Flash / Test Commands
-Exact targets from `Makefile`:
+Exact targets from `stm32_node/Makefile` (run from `stm32_node/`, i.e. `cd stm32_node` first):
 ```sh
 make              # builds build/firmware.elf (runs arm-none-eabi-size) and build/firmware.bin (target: all)
 make flash        # openocd -f interface/stlink.cfg -c "set CPUTAPID 0x2ba01477" -f target/stm32f1x.cfg -c "program build/firmware.elf verify reset exit"
 make read         # python3 read_rtos.py (reads 46 words of g_diag from target RAM via openocd + arm-none-eabi-nm)
 make clean        # rm -rf build
 ```
-- **Tests:** No unit-test framework or host test suite exists in this repo.
+- **Tests:** No STM32 unit-test framework exists. The only host test is for the ESP32 protocol layer: `sh esp32_gateway/test/run_test.sh`.
 - **Note:** `arm-none-eabi-*` and `openocd` were not installed in the environment where this file was drafted, so `make` build output is **UNVERIFIED** here (`make -n -B all` matched the `Makefile` rules).
 
 ## RTOS Architecture
@@ -46,7 +52,7 @@ Preemptive priority scheduler (`rtos/rtos_kernel.c`, `rtos/rtos_port.s`): higher
 | 0 | `Idle_PwrSave` | `idle_task_entry` | 0 | 256 B (64w) | Continuous `__WFI()` (`SLEEPDEEP=0`) |
 | 1 | `T1_SHT31` | `Task_SHT31` | 3 | 512 B (128w) | Periodic 1000 ms (+20 ms ADC wait) |
 | 2 | `T2_SGP40` | `Task_SGP40` | 3 | 512 B (128w) | Periodic 1000 ms (+35 ms heater wait) |
-| 3 | `T3_BME680` | `Task_BME680` | 3 | 640 B (160w) | Periodic 2000 ms (+180 ms heater wait) |
+| 3 | `T3_BME680` | `Task_BME680` | 3 | 640 B (160w) | Periodic 3000 ms (+180 ms heater wait; Bosch Low Power rate) |
 | 4 | `T4_BH1750` | `Task_BH1750` | 3 | 512 B (128w) | Periodic 1000 ms (+180 ms init wait) |
 | 5 | `T5_ZH03B` | `Task_ZH03B` | 4 | 512 B (128w) | Periodic 200 ms |
 | 6 | `T6_SenseAir` | `Task_SenseAir` | 4 | 512 B (128w) | Periodic 2000 ms (+80 ms RX wait) |
