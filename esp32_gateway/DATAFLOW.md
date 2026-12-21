@@ -15,7 +15,7 @@ Số trang lấy từ bản đồ tri thức `docs/_knowledge-map/` (chỉ kiể
 |---|---|---|---|---|
 | 1 | Đọc 4 cảm biến I2C + 2 UART | `stm32_node/drivers/sensors_rtos.c` (`Task_SHT31`…`Task_SenseAir`) | Mỗi cảm biến một task chu kỳ; bus I2C1 dùng chung → **mutex có priority inheritance**; UART nhận bằng ngắt + ring buffer 64 B; ZH03B parse bằng **FSM** | `13_Operating-System-Shared-Resources.pdf` p.1-9; `Ch3_Cau-truc-phan-mem-nhung.pptx` p.43-99 (FSM), p.118-126 (ngắt) |
 | 2 | Báo "có dữ liệu mới" | `g_sensor_events` (mask `0x3F`) | **Event flags** 32-bit: Packager chờ đủ/bất kỳ bit | `Ch7_FreeRTOS.pdf` p.148-161 |
-| 3 | Đóng gói snapshot | `Task_Packager` (T7), `gateway_proto.c` | Mô hình **producer–consumer**: ném `SensorPacket_t` vào hai **message queue** (`g_q_monitor` mỗi vòng, `g_q_gateway` mỗi ≥2000 ms) | `RTOS_Basics_Queue.pdf` p.1-3; `Use_of_Queue.pdf` p.1-3 |
+| 3 | Đóng gói snapshot | `Task_Packager` (T7), `gateway_proto.c` | Mô hình **producer–consumer**: ném `SensorPacket_t` vào hai **message queue** (`g_q_monitor` mỗi vòng, `g_q_gateway` mỗi ≥4000 ms) | `RTOS_Basics_Queue.pdf` p.1-3; `Use_of_Queue.pdf` p.1-3 |
 | 4 | Dựng khung + gửi | `Task_Gateway` (T9, prio 5), `usart3_send` (`mcal/usart_reg.c`) | Khung nhị phân có header, độ dài, **CRC16-Modbus** (toàn vẹn dữ liệu); gửi polling TC rồi mới hạ DE | `Ch2_Lap-trinh-C-nhung.pptx` p.170-171 (checksum/nhận chuỗi byte); `Industrial-Networks_…pptx` p.45-56 (Modbus) |
 | 5 | Đường truyền STM ↔ ESP | UART3 PB10/PB11 ↔ ESP32 GPIO16/17 (node A), GPIO26/25 (node B) | Điểm-điểm 115200 8N1, 3,3 V, GND chung. **Master/slave, Tick/ACK, phát hiện mất kết nối** | `WD-and-Multi-Processor-Systems_I.pptx` p.47-85, p.105-107 |
 | 6 | ESP32 nhận khung | `gw_proto.cpp` (`Parser`), `esp32_gateway.ino` (`taskNodeRx`) | **FSM 9 trạng thái** nhận từng byte, kiểm CRC; trả **ACK/PONG** ngay lập tức | `Ch3_Cau-truc-phan-mem-nhung.pptx` p.43-99 |
@@ -29,10 +29,10 @@ Số trang lấy từ bản đồ tri thức `docs/_knowledge-map/` (chỉ kiể
 
 | TYPE | Tên | Hướng | Ý nghĩa |
 |---|---|---|---|
-| `0x01` | DATA | STM → ESP | 30 B số liệu (bảng dưới), mỗi ≥ 2000 ms |
+| `0x01` | DATA | STM → ESP | 30 B số liệu (bảng dưới), mỗi ≥ 4000 ms |
 | `0x02` | PING | STM → ESP | Hỏi còn sống, mỗi 3000 ms (4 B tick) |
-| `0x03` | PONG | ESP → STM | Trả lời PING, LEN = 0, giữ nguyên SEQ |
-| `0x04` | ACK | ESP → STM | Xác nhận DATA, LEN = 0, giữ nguyên SEQ |
+| `0x03` | PONG | ESP → STM | Trả lời PING, giữ nguyên SEQ; LEN = 4 mang giờ NTP (giây trong ngày, UTC+7) hoặc 0 nếu chưa có giờ |
+| `0x04` | ACK | ESP → STM | Xác nhận DATA, giữ nguyên SEQ; payload giờ như PONG; STM hiển thị đồng hồ |
 
 STM đánh dấu `gw_online = 1` khi nhận PONG hoặc ACK, và về 0 nếu > 9000 ms không có phản hồi (kiểm tra ở mốc PING 3 s).
 
@@ -59,7 +59,8 @@ Số liệu dùng **số nguyên fixed-point (×100)**, không float — đúng 
 
 | Việc | Chu kỳ / ngưỡng | Nằm ở |
 |---|---|---|
-| DATA lên ESP | ≥ 2000 ms | `Task_Packager` |
+| DATA lên ESP | ≥ 4000 ms (> chu kỳ chậm nhất BME680 3 s) | `Task_Packager` |
+| Đẩy lên cloud | 16 s (`CLOUD_PUSH_MS`, trung bình 4 gói) hoặc ngay khi cờ cảnh báo đổi | `taskUplink` (ESP) |
 | PING | 3000 ms | `Task_Gateway` |
 | Offline | > 9000 ms | STM: `Task_Gateway`; ESP: `taskSupervisor` (`NODE_OFFLINE_MS`) |
 | Thời gian phát 1 khung DATA (38 B @115200) | ≈ 3,3 ms | polling, chặn task lúc phát |
@@ -69,5 +70,6 @@ Số liệu dùng **số nguyên fixed-point (×100)**, không float — đúng 
 1. **ACK/PONG trả ở tầng liên kết, trước khi đẩy lên cloud** → mất Wi-Fi/cloud thì STM vẫn thấy gateway "online"; trạng thái cloud tách riêng (ESP báo `connect/disconnect` cho ThingsBoard).
 2. **Mỗi node một cổng UART riêng**, hai FSM parser độc lập, không cần khóa. Mở rộng nhiều node → bus RS485 + master/slave (Modbus RTU): phần cứng điều khiển DE/RE (`PB1`) và `NODE_ID` đã có sẵn trong thiết kế.
 3. **Cảm biến offline không đẩy lên cloud** (chỉ đẩy trường có bit trong `online_mask`), tránh số liệu cũ/0 gây hiểu nhầm.
-4. **Không gắn `ts` từ ESP32**: để ThingsBoard gán thời gian nhận, tránh phụ thuộc NTP.
+4. **Không gắn `ts` từ ESP32**: ThingsBoard gán thời gian nhận. NTP chỉ dùng để STM hiển thị đồng hồ (giờ trong ngày gửi trong ACK/PONG).
+6. **Trung bình cửa sổ 16 s + đẩy theo sự kiện**: lọc nhiễu, giảm tải cloud; cờ cảnh báo đổi thì đẩy ngay (xem `docs/timing/PROPOSAL.md`).
 5. **HTTP Device API** (`POST /api/v1/<token>/telemetry`, cổng 443): khớp slide 7. Mỗi node một thiết bị và một token. Đã thử MQTT nhưng cổng 1883/8883 của máy chủ bị chặn (sau Cloudflare); HTTP qua 443 chạy được (đã kiểm: HTTP 200).

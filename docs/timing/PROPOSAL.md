@@ -8,8 +8,8 @@ Ràng buộc: giữ nguyên cấu trúc RTOS hiện tại (mỗi cảm biến m�
 | Tầng | Hiện tại | Quyết định dựa vào |
 |---|---|---|
 | Lấy mẫu cảm biến (task STM) | 200 ms – 2000 ms tùy cảm biến | Datasheet: thời gian chuyển đổi, thời gian đáp ứng, tự nóng, yêu cầu thuật toán |
-| Gói dữ liệu STM -> ESP32 (Task_Packager) | 2000 ms | Cần cho tươi dữ liệu cục bộ và phát hiện mất liên kết (timeout 9 s) |
-| Đẩy lên cloud (ESP32 -> ThingsBoard) | mỗi gói (~2 s) | Chuẩn giám sát chất lượng không khí trong nhà + giới hạn nền tảng |
+| Gói dữ liệu STM -> ESP32 (Task_Packager) | 2000 ms (đã đổi 4000 ms) | Cần cho tươi dữ liệu cục bộ và phát hiện mất liên kết (timeout 9 s) |
+| Đẩy lên cloud (ESP32 -> ThingsBoard) | mỗi gói (~2 s) (đã đổi 16 s, trung bình 4 gói) | Chuẩn giám sát chất lượng không khí trong nhà + giới hạn nền tảng |
 
 ## 2. Chu kỳ lấy mẫu từng cảm biến (so với datasheet)
 | Cảm biến | Hiện tại | Datasheet nói gì | Đề xuất |
@@ -26,9 +26,9 @@ Khuyến nghị từ chuẩn (`guidance_sources.csv`): RESET Air Grade A ghi d�
 EPA/JRC thường lấy trung bình 1 phút - 1 giờ cho cảm biến giá rẻ; WHO dùng trung bình 24 h cho PM.
 Giới hạn nền tảng ThingsBoard (tra cứu nhanh, chưa mở trang gốc): cloud mỗi thiết bị tối đa 100 bản tin telemetry/s; self-host mặc định 10 bản tin/s, 300/phút/thiết bị. Dự án đang ở ~0,5 bản tin/s/node nên rất xa giới hạn.
 
-Đề xuất (chỉ sửa phía ESP32, STM giữ nguyên 2 s):
-- ESP32 lấy trung bình cửa sổ (ví dụ 10 s = 5 khung) rồi đẩy một lần; riêng khi cờ cảnh báo đổi trạng thái thì đẩy ngay (event-triggered).
-- Hằng số `CLOUD_PUSH_MS` (mặc định 10 000 ms khi demo). Khi triển khai thật đặt 60 000 ms theo RESET Grade A.
+Đề xuất ban đầu (STM 2 s, cửa sổ 10 s). **Đã áp dụng với số khác: STM 4 s, cloud 16 s** (BME680 đổi 3 s nên gói 2 s lệch nhịp):
+- ESP32 lấy trung bình cửa sổ (đang dùng 16 s = 4 khung) rồi đẩy một lần; riêng khi cờ cảnh báo đổi trạng thái thì đẩy ngay (event-triggered).
+- Hằng số `CLOUD_PUSH_MS` (đang đặt 16 000 ms khi demo). Khi triển khai thật đặt 60 000 ms theo RESET Grade A.
 - Lập luận khi báo cáo: đo dày (1-2 s) để lọc nhiễu và phát hiện nhanh, báo cáo thưa (1 phút ở triển khai thật) theo chuẩn, cảnh báo thì đẩy ngay.
 
 ## 4. Thay đổi nhỏ, không đụng cấu trúc RTOS (đều tùy chọn)
