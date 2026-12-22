@@ -1,0 +1,7 @@
+[3133 ms][node A] DATA seq=44 -> {"Node-02":[{"temperature":20.42,"humidity":49.26,"voc_raw":31061,"lux":227,"pm1":35,"pm25":43,"pm10":48,"co2":582,"online_mask":59,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[4113 ms][node B] DATA seq=97 -> {"Node-01":[{"online_mask":0,"alarm_pm25":false,...}]}
+[4494 ms][node B] PING seq=210 -> PONG
+[6122 ms][node A] PING seq=226 -> PONG
+[status] wifi=DOWN mqtt=DOWN pub_ok=0 pub_fail=0
+  node A: ONLINE id=2 data=5 ping=3 frames_ok=8 crc_err=0 len_err=0
+  node B: ONLINE id=1 data=4 ping=3 frames_ok=7 crc_err=0 len_err=0

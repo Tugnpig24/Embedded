@@ -1,0 +1,37 @@
+\chapter{Kết luận và hướng phát triển}\label{ch:concl}
+
+\section{Kết quả đạt được}
+Đề tài đã xây dựng được chuỗi hoàn chỉnh từ cảm biến đến đám mây: node STM32 đọc sáu cảm biến, hiển thị và cảnh báo tại chỗ, gửi dữ liệu có kiểm tra lỗi về ESP32, và ESP32 đưa lên ThingsBoard để xem trên dashboard. Bảng~\ref{tab:goals} đối chiếu với năm mục tiêu nêu ở Chương~\ref{ch:intro}.
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.0cm}Xl}\toprule
+Mục tiêu & Kết quả đạt được & Xem tại\\\midrule
+Thu thập và hiển thị & Driver cho sáu cảm biến (bốn I2C bit-bang, hai UART), đổi số bằng số nguyên; node 2 chạy 5/6 cảm biến; màn hình TFT sáu thẻ, cảnh báo bằng LED ngoài & Ch.~\ref{ch:sw}, Hình~\ref{fig:lcd}\\
+Nhân thời gian thực & Nhân tự viết $\sim$500 dòng C và 57 dòng assembly: ưu tiên preemptive, round-robin, mutex kế thừa ưu tiên, event flags, queue; 11 task; IWDG kèm heartbeat; firmware khoảng 17\,KB flash & Ch.~\ref{ch:sw}\\
+Truyền tin cậy & Khung nhị phân CRC16-Modbus, FSM nhận khung, ACK/PONG, phát hiện offline sau 9\,s; không có lỗi CRC hay độ dài trong phiên chạy; bài kiểm tra giao thức trên máy tính đạt & Ch.~\ref{ch:comm}, \ref{ch:exp}\\
+Kết nối đám mây & ESP32 gộp cửa sổ 16\,s, đẩy HTTPS lên ThingsBoard (một thiết bị một token), đẩy ngay khi cảnh báo đổi; dashboard \code{env-embedded} & Ch.~\ref{ch:comm}, Hình~\ref{fig:tb1}\\
+Kiểm chứng và giới hạn & Thực nghiệm trên phần cứng thật; các giới hạn nêu ở mục sau & Ch.~\ref{ch:exp}\\\bottomrule
+\end{tabularx}
+\caption{Đối chiếu kết quả với mục tiêu đề tài.}\label{tab:goals}
+\end{table}
+
+\section{Giới hạn}\label{sec:limits}
+\begin{enumerate}
+\item TLS dùng \code{setInsecure()} (không kiểm chứng chứng chỉ máy chủ); triển khai thật cần ghim chứng chỉ CA.
+\item Chu kỳ đẩy 16\,s chỉ để trình diễn; đề xuất 60\,s cho triển khai thật. Báo cáo không tuyên bố đạt tiêu chuẩn nào.
+\item Thời gian CPU từng task đã đo bằng DWT (mục~\ref{sec:cmp}), nhưng chưa đo thời gian chạy xấu nhất (WCET) và mức dùng ngăn xếp; phép đo LCD thực hiện khi màn hình không hiển thị.
+\item Số liệu cảm biến chưa hiệu chuẩn với thiết bị chuẩn; giá trị là thô theo datasheet. Mức VOC là heuristic tương đối, không phải VOC Index của Sensirion.
+\item Số liệu cảm biến thật thu từ node 2; với node 1, khả năng đa node được kiểm chứng ở tầng giao thức (hai cổng UART, \code{NODE\_ID}, ACK/PONG).
+\item S8 dùng địa chỉ Modbus \code{0xFE} (``bất kỳ cảm biến'', chỉ nên dùng khi kiểm tra); cần địa chỉ riêng nếu nối nhiều cảm biến trên một bus. Bố cục khung ZH03B chưa đối chiếu với datasheet.
+\item Điểm yếu mã nguồn đã biết: \code{g\_latest\_pkt} sao chép không mutex; IWDG chỉ giám sát ba task lõi; hồi phục lỗi I2C chỉ có ở SHT31; chưa phát hiện tràn ngăn xếp.
+\item Giới hạn tốc độ của ThingsBoard là thông tin tra cứu nhanh, chưa đối chiếu trang gốc.
+\end{enumerate}
+
+\section{Hướng phát triển}
+\begin{itemize}
+\item \textbf{Hoàn thiện phân tích thời gian thực:} đo WCET từng task bằng DWT, đo mức dùng ngăn xếp bằng canary, giảm chi phí bộ chọn task (bỏ phép chia lấy dư), rồi kiểm tra điều kiện Rate-Monotonic bằng số đo.
+\item \textbf{Giảm thời gian giữ CPU của UART:} \code{usart1\_send} và \code{usart2\_send} gửi bằng vòng chờ TXE (S8 giữ CPU khoảng 6,3\,ms mỗi 2\,s); chuyển sang gửi theo ngắt hoặc DMA sẽ trả lại thời gian đó cho các task I2C.
+\item \textbf{Tăng độ tin cậy:} mở rộng IWDG sang các task cảm biến, bọc \code{g\_latest\_pkt} bằng mutex hoặc bộ đệm CAB, nhân rộng cơ chế hồi phục I2C cho SGP40 và BME680.
+\item \textbf{Phần cứng:} dùng PWM phần cứng cho đèn nền khi tìm ra nguyên nhân kênh AF không sáng; gắn BME680 (hiện chưa có trên node 2).
+\item \textbf{Mở rộng nhiều node:} chuyển sang RS485/Modbus RTU với địa chỉ riêng cho từng node (mạch đã có chân DE/RE trên PB1).
+\item \textbf{Bảo mật và vận hành:} ghim chứng chỉ TLS, đặt chu kỳ đẩy 60\,s, hiệu chuẩn cảm biến với thiết bị chuẩn, thay heuristic VOC bằng thuật toán VOC Index của hãng.
+\end{itemize}

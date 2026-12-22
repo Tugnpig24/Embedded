@@ -1,0 +1,25 @@
+# Do thuc te tren mach (DWT CYCCNT, HSI 8 MHz), firmware RTOS hien tai + doan do tam trong rtos_kernel.c (build scratchpad, khong nam trong repo)
+# LUU Y: ban build do da bo SWJ_CFG=010 (chi bat SPI1_REMAP) vi dong nay lam chip reset khi ST-Link gan; BME680 khong co tren mach nay (OFFLINE)
+# Cua so do 20.14 s (g_prof truoc/sau), node 2, ESP32 PONG RTT 101 ms (GW=ONLINE)
+Idle            87.14 %
+T1 SHT31         0.16 %  (1.60 ms/s)
+T2 SGP40         0.21 %  (2.13 ms/s)
+T3 BME680        0.01 %  (offline)
+T4 BH1750        0.05 %
+T5 ZH03B         0.05 %
+T6 SenseAir      0.32 %  (3.18 ms/s = 6.3 ms / 2 s)
+T7 Packager      0.04 %
+T8 Monitor       0.04 %
+T9 Gateway       0.19 %
+T10 LCD          9.41 %  (94 ms/s)   # SPI polling + DMA; LCD thuc te co the khac vi PB3 chua noi SPI
+SysTick_Handler  trung binh 28.0 us (224 chu ky), max 94.5 us  -> 2.80 % CPU
+rtos_select_next_task trung binh 35.9 us (287 chu ky), max 108 us, 670 lan/s -> 2.40 % CPU (O1, phep chia modulo)
+Tong tac vu ung dung 10.48 %, kernel (tick + select) ~5.2 %, con lai la PendSV save/restore.
+Ctx switches tu g_diag: 14983 trong 32 s (~468/s)
+
+# ---- Do lai lan 2, ESP32 online (PONG RTT 101 ms, DATA_TX=20 ACK=20 / PING 27 trong 83.7 s), cua so 60.66 s, cung build do tam ----
+Idle(gom ca ISR SysTick xay ra luc idle) 87.05 %
+T1 SHT31 0.16 | T2 SGP40 0.22 | T3 BME680 0.01 (offline) | T4 BH1750 0.05 | T5 ZH03B 0.05 | T6 SenseAir 0.32 (3.17 ms/s) | T7 Packager 0.04 | T8 Monitor 0.04 | T9 Gateway 0.19 (1.90 ms/s) | T10 LCD 9.47 (94.7 ms/s)   [%]
+Tong task ung dung 10.55 %; rtos_select_next_task 2.41 % (TB 35.9 us, max 103 us, 671 lan/s); SysTick 2.80 % (TB 28.0 us, max 89 us) -- thoi gian SysTick nam TRONG cac nhom tren (khong cong them)
+=> CPU thuc su thuc day ~ 10.5 + 2.4 + 2.8 = ~15.8 %, ngu WFI ~ 84 %.
+# Lan 1 (20 s) va lan 2 (60 s) lech < 0.1 % -> ket qua lap lai. ESP32 da online ca hai lan nen "co WiFi" khong thay doi so lieu tren STM (gateway 0.19 %).

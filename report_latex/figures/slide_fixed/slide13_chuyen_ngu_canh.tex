@@ -1,0 +1,27 @@
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage[T5]{fontenc}\usepackage[utf8]{inputenc}\usepackage[vietnamese]{babel}\usepackage{lmodern}
+\renewcommand{\familydefault}{\sfdefault}
+\usetikzlibrary{arrows.meta,positioning,patterns,calc,fit}
+\begin{document}
+
+\begin{tikzpicture}[font=\small,>={Stealth},
+ box/.style={draw,rounded corners=3pt,align=center,text width=7.6cm,inner sep=5pt,fill=white},
+ st/.style={box,text width=11.5cm}]
+\node[draw,rounded corners=10pt,fill=red!70!black,text=white,font=\bfseries,inner sep=6pt] (m) at (3.8,0) {main()};
+\node[box,below=0.5cm of m] (i) {\textbf{Khởi tạo phần cứng và tạo task}\\ mỗi task có ngăn xếp riêng (PSP) và TCB; ngắt và nhân dùng ngăn xếp MSP};
+\node[box,below=0.5cm of i] (s) {\textbf{rtos\_start()}\\ SysTick = 1\,ms; PendSV và SysTick ở ưu tiên thấp nhất (0xFF);\\ chọn task ưu tiên cao nhất rồi gọi SVC};
+\node[draw,rounded corners=18pt,fill=red!70!black,text=white,font=\bfseries,text width=6.5cm,align=center,inner sep=9pt,below=0.7cm of s] (run) {TASK ĐANG CHẠY\\[-1pt]{\footnotesize\mdseries (chế độ luồng, ngăn xếp PSP)}};
+\draw[->] (m)--(i); \draw[->] (i)--(s); \draw[->] (s)--(run);
+\node[st,fill=yellow!25,anchor=north west] (a) at (9.2,0.6) {\textbf{1. Có yêu cầu đổi task $\to$ đặt cờ PendSV}\\[2pt]
+{\footnotesize • task gọi \texttt{rtos\_delay}, chờ mutex/event/queue (tự chặn mình)\\ • một lệnh đồng bộ đánh thức task khác (event/queue/mutex)\\ • tick có task hết hạn chờ, hoặc tick chia hết cho 5 (round-robin)\\ • nếu đang \texttt{rtos\_sched\_lock} (giao dịch I2C): hoãn đến lúc unlock}};
+\node[st,fill=red!8,below=0.45cm of a] (b) {\textbf{2. PendSV: lưu task cũ}\\[2pt]
+{\footnotesize phần cứng tự cất R0--R3, R12, LR, PC, xPSR; assembly cất R4--R11 vào PSP cũ, lưu đỉnh ngăn xếp vào TCB}};
+\node[st,fill=green!10,below=0.45cm of b] (c) {\textbf{3. \texttt{rtos\_select\_next\_task()}}\\[2pt]
+{\footnotesize quét các task bắt đầu từ id kế tiếp, chọn task READY có ưu tiên lớn nhất (bằng nhau thì gặp trước: round-robin);\\ không có task nào READY thì chạy Idle (\texttt{WFI})}};
+\node[st,fill=red!8,below=0.45cm of c] (d) {\textbf{4. Nạp task mới và thoát PendSV}\\[2pt]
+{\footnotesize assembly nạp R4--R11 từ PSP mới, cập nhật PSP; phần cứng tự nạp 8 thanh ghi còn lại và chạy tiếp đúng dòng lệnh}};
+\draw[->] (a)--(b); \draw[->] (b)--(c); \draw[->] (c)--(d);
+\draw[->,thick] (run.east) -- ++(1.2,0) |- (a.west);
+\draw[->,thick] (d.south) -- ++(0,-0.5) -| (run.south);
+\end{tikzpicture}
+\end{document}

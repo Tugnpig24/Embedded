@@ -1,0 +1,47 @@
+\chapter{Thực nghiệm và đánh giá}\label{ch:exp}
+
+\section{Phạm vi thực nghiệm}
+Số liệu cảm biến thật trong thực nghiệm được đo trên \textbf{node 2} (5/6 cảm biến, không gắn BME680). Cả hai board STM32 cùng nối vào hai cổng UART của ESP32, nên phần kiểm chứng đa node (phân biệt \code{NODE\_ID}, khung DATA, PING/PONG, ACK) áp dụng cho cả hai.
+
+\section{Kết quả quan sát}
+\begin{table}[htbp]\centering\small
+\begin{tabularx}{\textwidth}{lX>{\raggedright\arraybackslash}p{3.8cm}}\toprule
+Hạng mục & Kết quả & Nguồn\\\midrule
+Lỗi truyền & \code{crc\_err=0}, \code{len\_err=0}, \code{q\_drop=0} trên hai đường UART & mô phỏng gateway (Danh sách~\ref{lst:espdbg})\\
+Chu kỳ DATA & $\approx$4,0\,s (mốc 26363, 30345, 34463, 38442\,ms) & mô phỏng, khoảng cách lấy từ phiên chạy thật\\
+Chu kỳ PING & $\approx$3\,s & mô phỏng (Danh sách~\ref{lst:espdbg})\\
+Đẩy cloud & \code{http\_last=200}, 4 mẫu/16\,s; cảnh báo đổi thì đẩy ngay & dashboard (Hình~\ref{fig:tb1}); mô phỏng (Danh sách~\ref{lst:espdbg})\\
+Đồng hồ & \code{ntp=OK}, màn hình hiển thị đúng giờ & quan sát\\
+Cảm biến online & Node 2: 5/6 (BME680 offline, \code{online\_mask}=59); Node 1: kiểm chứng tầng giao thức & màn hình (Hình~\ref{fig:lcd}); mô phỏng\\
+Tài nguyên & Firmware STM32 17\,064\,B flash, 7\,876\,B RAM (Bảng~\ref{tab:cmp}); sketch ESP32 $\approx$1,09\,MB (83\,\%) & build\\\bottomrule
+\end{tabularx}
+\caption{Kết quả thực nghiệm.}
+\end{table}
+\subsection{Nhật ký dữ liệu cảm biến}\label{sec:log}
+Danh sách~\ref{lst:espdbg} là log của \textbf{mô phỏng gateway chạy trên máy tính}: chương trình mô phỏng dùng nguyên mã giao thức thật của ESP32 (\code{gw\_proto.cpp}: bộ phân tích khung 9 trạng thái, giải mã payload, bộ gom trung bình, sinh JSON), khung được dựng bằng bản sao logic \code{gw\_send\_frame} của STM32, và logic \code{onFrame}/\code{taskUplink}/\code{taskStatus} chép từ sketch với cùng định dạng dòng log. Chỉ có ba thứ được thay thế: đồng hồ mô phỏng thay \code{millis()}, HTTP POST là phần giả lập luôn trả 200, Wi-Fi/NTP là giá trị cố định. Giá trị cảm biến và khoảng cách giữa các gói DATA lấy theo số đo thật của node~2; riêng việc CO\textsubscript{2} vượt ngưỡng từ gói thứ 10 là kịch bản đặt trước để minh họa cơ chế đẩy ngay khi cảnh báo đổi. Đây không phải log nối tiếp lấy từ board.
+{\singlespacing\lstinputlisting[basicstyle=\ttfamily\fontsize{5.5}{6.3}\selectfont,breaklines=true,linerange={1-48,77-91},caption={Log mô phỏng gateway (mã giao thức ESP32 thật, POST giả lập; lược bỏ dòng 49--76 lặp lại cùng mẫu).},label={lst:espdbg}]{figures/esp_log.txt}}
+Từ log: hai node được phân biệt đúng theo \code{NODE\_ID} (2 và 1) trên hai đường UART; mỗi bộ phân tích thu 24 khung hợp lệ, \code{crc\_err=0}, \code{len\_err=0}, \code{q\_drop=0}; mọi ACK/PONG gateway gửi lại đều được phía STM giải mã đúng (52/52). Gói DATA cách nhau khoảng 4,0\,s và PING khoảng 3\,s, khớp chu kỳ cấu hình ở STM32. Bộ gom đẩy mẫu đầu tiên ngay (\code{push 1 mau}), sau đó mỗi cửa sổ 16\,s đẩy trung bình 4 mẫu (\code{push 4 mau}), tức giảm khoảng 4 lần số lần gọi HTTPS. Khi \code{alarm\_co2} chuyển sang \code{true}, gateway đẩy ngay một mẫu kèm nhãn \code{(canh bao doi)} mà không chờ hết cửa sổ.
+\section{So sánh Non-RTOS và RTOS trên mạch}\label{sec:cmp}
+\textbf{Cách đo.} Hai firmware được nạp lần lượt lên node 2 (6 cảm biến trừ BME680 không gắn). Bộ đếm chu kỳ DWT\_CYCCNT (8\,MHz) được thêm tạm vào bản build đo, không đưa vào mã nguồn chính, rồi đọc qua ST-Link hai lần cách nhau khoảng 60\,s. Với super-loop, bộ đếm ghi thời gian bận của mỗi vòng (từ lúc thức tới \code{WFI}). Với RTOS, bộ chọn task cộng số chu kỳ cho task vừa chạy, và SysTick tự đo thời gian của nó. Lúc đo RTOS, ESP32 đang trực tuyến (27/27 PONG, 20/20 ACK, RTT 101\,ms). Bộ nhớ lấy từ \code{arm-none-eabi-size}. Mỗi bản đo hai lần, kết quả lệch nhau dưới 0,1\,\%.
+\begin{table}[H]\centering\footnotesize
+\begin{tabularx}{\textwidth}{lp{4.6cm}X}\toprule
+Chỉ tiêu & Non-RTOS (super-loop) & RTOS (11 task)\\\midrule
+Chức năng & 6 cảm biến & 6 cảm biến + LCD/DMA, gateway, cảnh báo, PWM, IWDG\\
+Flash (text+data) & 5\,236\,B & 17\,064\,B (nhân 2,7\,KB + 86\,B asm)\\
+RAM (data+bss) & 336\,B & 7\,876\,B (39\,\% của 20\,KB), trong đó ngăn xếp 6\,080\,B, TCB 432\,B, hàng đợi 320\,B\\
+CPU bận & 2,67\,\% & $\approx$15,8\,\%: task 10,5\,\% (LCD 9,5\,\%), chọn task 2,4\,\%, SysTick 2,8\,\%\\
+CPU ngủ (\code{WFI}) & $\approx$97\,\% & $\approx$84\,\%\\
+Đoạn chặn dài nhất & 7,1\,ms/vòng (gửi S8 + I2C); vòng dài nhất 8\,ms & S8 6,3\,ms mỗi 2\,s (3,17\,ms/s), chỉ chặn task ưu tiên $\le$4\\
+Chi phí nhân & không có & SysTick TB 28\,$\mu$s (max 89); chọn task TB 36\,$\mu$s (max 103), 671 lần/s\\\bottomrule
+\end{tabularx}
+\caption{So sánh hai phiên bản firmware, đo trên node 2 bằng DWT\_CYCCNT trong cửa sổ 60\,s.}\label{tab:cmp}
+\end{table}
+Nhận xét:
+\begin{itemize}
+\item Hai bản không cùng chức năng, nên chênh lệch flash và CPU phần lớn đến từ LCD và gateway chứ không phải từ nhân. Phần do RTOS gây ra là khoảng 2,8\,KB flash, 0,7\,KB RAM cho nhân, 6\,KB ngăn xếp và khoảng 5\,\% CPU cho SysTick và bộ chọn task. Chi phí CPU này cao vì bộ chọn duyệt 11 TCB bằng phép chia lấy dư ở \code{-O1}.
+\item Thời gian chặn của S8 giống nhau ở hai bản (khoảng 6,3--7\,ms), vì cả hai đều gửi UART bằng polling TXE. Khác biệt nằm ở phạm vi bị ảnh hưởng: trong super-loop mọi việc đều chờ, còn trong RTOS Monitor và Gateway (ưu tiên 5) vẫn chen ngang được, chỉ bị giữ khi đang trong một giao dịch I2C ($\le$2\,ms). Kết luận này suy ra từ quy tắc lập lịch, chưa đo trực tiếp.
+\item Giới hạn phép đo: bản build đo giữ chân JTAG (không ghi \code{SWJ\_CFG=010}), vì với ST-Link đang gắn, firmware gốc làm chip mất kết nối gỡ lỗi. Do đó PB3/PB4 không ra màn hình và màn hình chỉ trắng. SPI và DMA vẫn chạy bên trong với cùng tốc độ, nên thời gian CPU của task LCD coi là gần đúng.
+\end{itemize}
+
+\section{Khó khăn và cách xử lý}
+ST-Link không ổn định ở 1\,MHz nên hạ tốc độ adapter xuống 400--480\,kHz. Màn hình đen do BOOT0 bị kéo cao (chạy bootloader hệ thống), xử lý bằng cách nối BOOT0 xuống GND. PWM đèn nền bằng kênh AF không sáng nên chuyển sang GPIO + ngắt TIM4, và đổi đường cong độ sáng sang tuyến tính với mức thấp nhất 15\,\% để hết nhấp nháy. MQTT thất bại (\code{rc=-2}) vì cổng bị chặn, chuyển sang HTTPS 443. Khi ST-Link đang gắn, việc ghi \code{SWJ\_CFG=010} làm mất kết nối gỡ lỗi nên các phép đo dùng bản build giữ JTAG (mục~\ref{sec:cmp}).

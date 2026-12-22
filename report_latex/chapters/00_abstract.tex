@@ -1,0 +1,7 @@
+\chapter*{Tóm tắt}
+\addcontentsline{toc}{chapter}{Tóm tắt}
+Báo cáo trình bày thiết kế và hiện thực một hệ thống giám sát chất lượng không khí đa điểm gồm hai node đo dùng vi điều khiển STM32F103, một cổng ESP32 và nền tảng đám mây ThingsBoard. Mỗi node đọc sáu cảm biến (SHT31, SGP40, BME680, BH1750 qua I2C; Senseair S8 và Winsen ZH03B qua UART), hiển thị bảng điều khiển sáu thẻ trên màn hình TFT ILI9341 và gửi khung nhị phân có CRC16-Modbus về ESP32. Phần mềm node chạy trên nhân thời gian thực tự viết (lập lịch ưu tiên preemptive, mutex kế thừa ưu tiên, event flags, queue) không dùng HAL/CMSIS. ESP32 chạy FreeRTOS, lấy trung bình dữ liệu theo cửa sổ và đẩy lên ThingsBoard qua HTTPS, đồng thời trả giờ NTP cho node.
+
+Hệ thống được thiết kế cho hai node; số liệu cảm biến thật trong thực nghiệm lấy từ node 2, còn node 1 dùng để kiểm chứng tầng giao thức đa node. Trong phiên chạy thực tế với ESP32 và hai board STM32, đường UART không ghi nhận lỗi CRC hoặc lỗi độ dài, chu kỳ gói DATA khoảng 4,0\,s và ThingsBoard trả HTTP 200. Đo bằng DWT trên mạch, bản super-loop dùng 5,2\,KB flash và 2,7\,\% CPU, bản RTOS đầy đủ chức năng dùng 17\,KB flash, 7,9\,KB RAM và khoảng 15,8\,\% CPU. Báo cáo cũng nêu các giới hạn đã biết (TLS chế độ demo, chu kỳ đẩy 16\,s chỉ để trình diễn).
+
+\textbf{Từ khoá:} hệ thống nhúng, RTOS, STM32F103, ESP32, ThingsBoard, giám sát chất lượng không khí, Modbus CRC16.

@@ -1,0 +1,9 @@
+# Do thuc te tren mach (DWT CYCCNT, HSI 8 MHz), firmware non-RTOS c044b36 + doan do tam (khong nam trong repo)
+# build tam: scratchpad/builds/nonrtos_prof ; g_prof[0]=so vong, [1]=tong chu ky ban, [2]=ban max, [3]=tong chu ky, [4]=chu ky vong max, [5]=so vong ban >1ms
+sample1: loops=0x2abe busy=0x223ace busy_max=0xc7d1 total=0x51556fd period_max=0xdac0 over1ms=0xf
+sample2: loops=0x533c busy=0x42fc4a busy_max=0xc7d1 total=0x9e2f43d period_max=0xdac0 over1ms=0x1e
+# Ket qua: cua so 10.0 s; CPU ban 2.68 %; ~1037 vong/s (WFI moi tick 1 ms); busy_max 51153 chu ky = 6.39 ms (gui 8 B S8 bang polling TXE);
+# chu ky vong max 7.0 ms; vong ban >1 ms: 30 lan / 20.7 s
+
+# ---- Do lai lan 2 (60.65 s, cung firmware do) ----
+# CPU ban 2.67 %; 1029 vong/s; vong ban dai nhat 7.11 ms (lan 1: 6.39 ms; chenh do S8 va I2C trung nhau); chu ky vong max 8.0 ms; vong ban >1 ms: 1.48 lan/s

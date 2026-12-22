@@ -1,0 +1,37 @@
+\chapter{Giới thiệu}\label{ch:intro}
+
+\section{Đặt vấn đề}
+Chất lượng không khí trong nhà (phòng học, phòng thí nghiệm, văn phòng) ảnh hưởng trực tiếp đến sức khoẻ và hiệu quả làm việc. Nó được mô tả bởi nhiều đại lượng độc lập: nồng độ CO$_2$ (phản ánh mức thông gió), bụi mịn PM1/PM2.5/PM10, hợp chất hữu cơ dễ bay hơi (VOC), cùng nhiệt độ, độ ẩm và ánh sáng. Mỗi đại lượng cần một loại cảm biến riêng với giao tiếp, tốc độ đo và yêu cầu thời gian khác nhau. Một thiết bị đơn lẻ chỉ phản ánh một vị trí, nên cần nhiều điểm đo có dữ liệu tập trung; người dùng cũng cần xem kết quả ngay tại chỗ và theo dõi từ xa.
+
+Bài toán chứa các khó khăn điển hình của thiết kế hệ thống nhúng: đọc đồng thời nhiều cảm biến dị chủng, bảo đảm các công việc có chu kỳ khác nhau không cản trở nhau, truyền dữ liệu tin cậy, tự phát hiện và hồi phục khi một phần bị treo. Vì vậy nhóm dùng nhân thời gian thực (RTOS) thay cho vòng lặp \texttt{while(1)} tuần tự.
+
+\section{Bài toán và mục tiêu}
+Đề tài xây dựng hệ thống giám sát chất lượng không khí trong nhà gồm nhiều node đo, một cổng giao tiếp (gateway) và một nền tảng đám mây. Mỗi node thu thập đồng thời nhiều đại lượng, hiển thị và cảnh báo tại chỗ, rồi gửi dữ liệu về gateway để đưa lên đám mây. Các yêu cầu cụ thể ở Mục~\ref{sec:req}. Đề tài hướng đến năm mục tiêu, được đối chiếu lại ở Chương~\ref{ch:concl}:
+\begin{enumerate}
+\item \textbf{Thu thập và hiển thị:} node STM32F103 đọc sáu cảm biến (nhiệt độ, độ ẩm, VOC, ánh sáng, CO$_2$, bụi mịn) và hiển thị trên màn hình TFT.
+\item \textbf{Nhân thời gian thực:} tự viết nhân RTOS preemptive ở mức thanh ghi, không dùng HAL/CMSIS.
+\item \textbf{Truyền tin cậy:} khung nhị phân có CRC giữa node và gateway, có xác nhận và phát hiện mất liên kết.
+\item \textbf{Kết nối đám mây:} gateway ESP32 đưa dữ liệu nhiều node lên ThingsBoard và hiển thị trên dashboard.
+\item \textbf{Kiểm chứng:} chạy thực nghiệm trên phần cứng thật và nêu rõ các giới hạn chưa kiểm chứng.
+\end{enumerate}
+
+\section{Phạm vi và giới hạn}
+Trong phạm vi: hai node STM32 giống nhau về thiết kế, một ESP32 gateway, một máy chủ ThingsBoard có sẵn; chu kỳ đo bám datasheet; cảnh báo theo ngưỡng cố định; phân tích thời gian ở mức ước lượng kèm số đo chu kỳ truyền thực tế. Ngoài phạm vi: không hiệu chuẩn cảm biến với thiết bị chuẩn (số liệu là giá trị thô theo datasheet, không tuyên bố cấp độ chính xác hay chứng nhận); chu kỳ đẩy 16\,s chỉ là cấu hình trình diễn; TLS ở chế độ demo (không kiểm chứng chứng chỉ máy chủ); mở rộng nhiều node bằng RS485/Modbus RTU chỉ được đề xuất.
+
+\section{Phương pháp thực hiện}
+Dự án đi theo từng lớp, mỗi lớp kiểm chứng riêng trước khi ghép: lớp thanh ghi (MCAL), nhân RTOS, driver cảm biến và màn hình, giao thức gateway (có \emph{host test} so khung ESP32 với bộ dựng khung STM32 từng byte), rồi tích hợp đám mây. Số liệu cảm biến lấy từ node chạy thật, quan sát trên màn hình và dashboard; tầng giao thức được kiểm chứng bằng kiểm thử trên máy tính và mô phỏng gateway.
+
+\section{Phân công thành viên}
+Phân công ở Bảng~\ref{tab:phancong}. Nền tảng ThingsBoard là máy chủ có sẵn nên nhóm chỉ cấu hình thiết bị và dựng dashboard trên đó.
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{lX}\toprule
+Thành viên & Phần việc\\\midrule
+Nguyễn Thanh Tùng & Thiết kế sơ đồ nguyên lý, hàn mạch và nối dây node; driver Senseair S8 và ZH03B; task Packager và Monitor (điều kiện cảnh báo, IWDG); ESP32 gateway (bộ phân tích khung, task FreeRTOS, bộ gộp trung bình); kết nối cloud (HTTPS tới ThingsBoard, NTP); kiểm thử giao thức trên máy tính; chạy thực nghiệm và chụp minh chứng.\\
+Nguyễn Lương Đức & Lớp thanh ghi MCAL (USART, SPI+DMA, IWDG, GPIO, TIM4); I2C bit-bang; nhân RTOS tự viết; driver và task SHT31, SGP40, BME680, BH1750; màn hình ILI9341 và giao diện; giao thức STM32--ESP32 phía STM32; dashboard ThingsBoard.\\\midrule
+Cả hai & Viết và dàn trang báo cáo, vẽ hình.\\\bottomrule
+\end{tabularx}
+\caption{Phân công thành viên.}\label{tab:phancong}
+\end{table}
+
+\section{Bố cục báo cáo}
+Chương~\ref{ch:theory} nêu cơ sở lý thuyết cần dùng; Chương~\ref{ch:system} trình bày kiến trúc, yêu cầu và phần cứng; Chương~\ref{ch:sw} trình bày phần mềm node (nhân RTOS, task, cảm biến, màn hình); Chương~\ref{ch:comm} trình bày giao thức, ESP32 gateway và đám mây; Chương~\ref{ch:exp} báo cáo thực nghiệm; Chương~\ref{ch:concl} kết luận, giới hạn và hướng phát triển.

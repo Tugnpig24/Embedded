@@ -1,0 +1,4 @@
+JSON(290): {"Node-01":[{"temperature":-5.25,"humidity":61.23,"voc_raw":30000,"bme_temperature":26.10,"pressure_hpa":1013.25,"bme_humidity":58.90,"gas_ohm":123456,"lux":321,"pm1":5,"pm25":12,"pm10":20,"co2":845,"online_mask":63,"alarm_pm25":true,"alarm_co2":false,"alarm_temp":true,"alarm_voc":false}]}
+FLAT(126): {"temperature":-5.25,"humidity":61.23,"online_mask":1,"alarm_pm25":true,"alarm_co2":false,"alarm_temp":true,"alarm_voc":false}
+
+ALL CHECKS PASSED

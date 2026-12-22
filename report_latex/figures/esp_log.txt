@@ -1,0 +1,95 @@
+# [MO PHONG tren may tinh] gw_proto.cpp that + logic onFrame/taskUplink/taskStatus chep tu esp32_gateway.ino
+# STM32 gia lap bang ban sao gw_send_frame; HTTP POST la stub (tra 200); Wi-Fi/NTP la gia tri co dinh. Khong phai log noi tiep tu board.
+[node A] ONLINE (NODE_ID=2)
+[25363 ms][node A] PING seq=20 -> PONG
+[node B] ONLINE (NODE_ID=1)
+[25700 ms][node B] PING seq=60 -> PONG
+[26363 ms][node A] DATA seq=40 -> {"Node-02":[{"temperature":20.41,"humidity":49.26,"voc_raw":31061,"lux":227,"pm1":35,"pm25":43,"pm10":48,"co2":582,"online_mask":59,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[cloud] node 2 push 1 mau
+[26900 ms][node B] DATA seq=100 -> {"Node-01":[{"online_mask":0,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[cloud] node 1 push 1 mau
+[28363 ms][node A] PING seq=21 -> PONG
+[28700 ms][node B] PING seq=61 -> PONG
+[status] wifi=OK http_last=200 pub_ok=2 pub_fail=0
+  ntp=OK epoch=1766390030
+  node A: ONLINE id=2 data=1 ping=2 frames_ok=3 crc_err=0 len_err=0 q_drop=0
+  node B: ONLINE id=1 data=1 ping=2 frames_ok=3 crc_err=0 len_err=0 q_drop=0
+[30345 ms][node A] DATA seq=41 -> {"Node-02":[{"temperature":20.42,"humidity":49.29,"voc_raw":31070,"lux":228,"pm1":35,"pm25":44,"pm10":48,"co2":584,"online_mask":59,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[30900 ms][node B] DATA seq=101 -> {"Node-01":[{"online_mask":0,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[31363 ms][node A] PING seq=22 -> PONG
+[31700 ms][node B] PING seq=62 -> PONG
+[34363 ms][node A] PING seq=23 -> PONG
+[34463 ms][node A] DATA seq=42 -> {"Node-02":[{"temperature":20.43,"humidity":49.32,"voc_raw":31079,"lux":229,"pm1":35,"pm25":43,"pm10":48,"co2":586,"online_mask":59,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[34700 ms][node B] PING seq=63 -> PONG
+[34900 ms][node B] DATA seq=102 -> {"Node-01":[{"online_mask":0,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[status] wifi=OK http_last=200 pub_ok=2 pub_fail=0
+  ntp=OK epoch=1766390035
+  node A: ONLINE id=2 data=3 ping=4 frames_ok=7 crc_err=0 len_err=0 q_drop=0
+  node B: ONLINE id=1 data=3 ping=4 frames_ok=7 crc_err=0 len_err=0 q_drop=0
+[37363 ms][node A] PING seq=24 -> PONG
+[37700 ms][node B] PING seq=64 -> PONG
+[38442 ms][node A] DATA seq=43 -> {"Node-02":[{"temperature":20.41,"humidity":49.35,"voc_raw":31088,"lux":227,"pm1":35,"pm25":44,"pm10":48,"co2":588,"online_mask":59,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[38900 ms][node B] DATA seq=103 -> {"Node-01":[{"online_mask":0,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[status] wifi=OK http_last=200 pub_ok=2 pub_fail=0
+  ntp=OK epoch=1766390040
+  node A: ONLINE id=2 data=4 ping=5 frames_ok=9 crc_err=0 len_err=0 q_drop=0
+  node B: ONLINE id=1 data=4 ping=5 frames_ok=9 crc_err=0 len_err=0 q_drop=0
+[40363 ms][node A] PING seq=25 -> PONG
+[40700 ms][node B] PING seq=65 -> PONG
+[42424 ms][node A] DATA seq=44 -> {"Node-02":[{"temperature":20.42,"humidity":49.26,"voc_raw":31097,"lux":228,"pm1":35,"pm25":43,"pm10":48,"co2":582,"online_mask":59,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[cloud] node 2 push 4 mau
+[42900 ms][node B] DATA seq=104 -> {"Node-01":[{"online_mask":0,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[cloud] node 1 push 4 mau
+[43363 ms][node A] PING seq=26 -> PONG
+[43700 ms][node B] PING seq=66 -> PONG
+[status] wifi=OK http_last=200 pub_ok=4 pub_fail=0
+  ntp=OK epoch=1766390045
+  node A: ONLINE id=2 data=5 ping=7 frames_ok=12 crc_err=0 len_err=0 q_drop=0
+  node B: ONLINE id=1 data=5 ping=7 frames_ok=12 crc_err=0 len_err=0 q_drop=0
+[46363 ms][node A] PING seq=27 -> PONG
+[46542 ms][node A] DATA seq=45 -> {"Node-02":[{"temperature":20.43,"humidity":49.29,"voc_raw":31061,"lux":229,"pm1":35,"pm25":44,"pm10":48,"co2":584,"online_mask":59,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[46700 ms][node B] PING seq=67 -> PONG
+[46900 ms][node B] DATA seq=105 -> {"Node-01":[{"online_mask":0,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[49363 ms][node A] PING seq=28 -> PONG
+[49700 ms][node B] PING seq=68 -> PONG
+[status] wifi=OK http_last=200 pub_ok=4 pub_fail=0
+  ntp=OK epoch=1766390050
+  node A: ONLINE id=2 data=6 ping=9 frames_ok=15 crc_err=0 len_err=0 q_drop=0
+  node B: ONLINE id=1 data=6 ping=9 frames_ok=15 crc_err=0 len_err=0 q_drop=0
+[50521 ms][node A] DATA seq=46 -> {"Node-02":[{"temperature":20.41,"humidity":49.32,"voc_raw":31070,"lux":227,"pm1":35,"pm25":43,"pm10":48,"co2":586,"online_mask":59,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[50900 ms][node B] DATA seq=106 -> {"Node-01":[{"online_mask":0,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[52363 ms][node A] PING seq=29 -> PONG
+[52700 ms][node B] PING seq=69 -> PONG
+[54503 ms][node A] DATA seq=47 -> {"Node-02":[{"temperature":20.42,"humidity":49.35,"voc_raw":31079,"lux":228,"pm1":35,"pm25":44,"pm10":48,"co2":588,"online_mask":59,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[54900 ms][node B] DATA seq=107 -> {"Node-01":[{"online_mask":0,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[status] wifi=OK http_last=200 pub_ok=4 pub_fail=0
+  ntp=OK epoch=1766390055
+  node A: ONLINE id=2 data=8 ping=10 frames_ok=18 crc_err=0 len_err=0 q_drop=0
+  node B: ONLINE id=1 data=8 ping=10 frames_ok=18 crc_err=0 len_err=0 q_drop=0
+[55363 ms][node A] PING seq=30 -> PONG
+[55700 ms][node B] PING seq=70 -> PONG
+[58363 ms][node A] PING seq=31 -> PONG
+[58621 ms][node A] DATA seq=48 -> {"Node-02":[{"temperature":20.43,"humidity":49.26,"voc_raw":31088,"lux":229,"pm1":35,"pm25":43,"pm10":48,"co2":582,"online_mask":59,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[cloud] node 2 push 4 mau
+[58700 ms][node B] PING seq=71 -> PONG
+[58900 ms][node B] DATA seq=108 -> {"Node-01":[{"online_mask":0,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[cloud] node 1 push 4 mau
+[status] wifi=OK http_last=200 pub_ok=6 pub_fail=0
+  ntp=OK epoch=1766390060
+  node A: ONLINE id=2 data=9 ping=12 frames_ok=21 crc_err=0 len_err=0 q_drop=0
+  node B: ONLINE id=1 data=9 ping=12 frames_ok=21 crc_err=0 len_err=0 q_drop=0
+[61363 ms][node A] PING seq=32 -> PONG
+[61700 ms][node B] PING seq=72 -> PONG
+[62600 ms][node A] DATA seq=49 -> {"Node-02":[{"temperature":20.41,"humidity":49.29,"voc_raw":31097,"lux":227,"pm1":35,"pm25":44,"pm10":48,"co2":1020,"online_mask":59,"alarm_pm25":false,"alarm_co2":true,"alarm_temp":false,"alarm_voc":false}]}
+[cloud] node 2 push 1 mau (canh bao doi)
+[62900 ms][node B] DATA seq=109 -> {"Node-01":[{"online_mask":0,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[64363 ms][node A] PING seq=33 -> PONG
+[64700 ms][node B] PING seq=73 -> PONG
+[status] wifi=OK http_last=200 pub_ok=7 pub_fail=0
+  ntp=OK epoch=1766390065
+  node A: ONLINE id=2 data=10 ping=14 frames_ok=24 crc_err=0 len_err=0 q_drop=0
+  node B: ONLINE id=1 data=10 ping=14 frames_ok=24 crc_err=0 len_err=0 q_drop=0
+[66582 ms][node A] DATA seq=50 -> {"Node-02":[{"temperature":20.42,"humidity":49.32,"voc_raw":31061,"lux":228,"pm1":35,"pm25":43,"pm10":48,"co2":1028,"online_mask":59,"alarm_pm25":false,"alarm_co2":true,"alarm_temp":false,"alarm_voc":false}]}
+[66900 ms][node B] DATA seq=110 -> {"Node-01":[{"online_mask":0,"alarm_pm25":false,"alarm_co2":false,"alarm_temp":false,"alarm_voc":false}]}
+[67363 ms][node A] PING seq=34 -> PONG
+[67700 ms][node B] PING seq=74 -> PONG

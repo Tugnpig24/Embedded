@@ -1,0 +1,58 @@
+% Báo cáo: Hệ thống giám sát chất lượng không khí đa điểm (STM32F103 + RTOS tự viết + ESP32 + ThingsBoard)
+% Biên dịch: latexmk -pdf main.tex   (hoặc: make)
+\documentclass[11pt,a4paper]{extreport}
+\usepackage[T5]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[vietnamese]{babel}
+\usepackage{lmodern}
+\usepackage[top=2.5cm,bottom=2.5cm,left=2.5cm,right=2cm]{geometry}
+\usepackage{setspace}\setstretch{1.2}
+\usepackage{graphicx,float,caption,subcaption}
+\usepackage{booktabs,longtable,tabularx,array,multirow}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,decorations.pathreplacing,patterns}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\usepackage[nottoc]{tocbibind}
+
+\graphicspath{{figures/}}
+% Trạng thái FSM vẽ theo slide Ch3 (Moore/Mealy): hình tròn tô vàng, tên + mã ra
+\tikzset{lecstate/.style={circle,draw,fill=yellow!80,minimum size=1.3cm,inner sep=1pt,font=\scriptsize,align=center}}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parindent}{1.0cm}
+\setlength{\parskip}{3pt}
+\setlength{\headheight}{15pt}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small Thiết kế hệ thống nhúng}
+\fancyhead[R]{\small\leftmark}
+\fancyfoot[C]{\thepage}
+
+\definecolor{codegray}{gray}{0.95}
+\lstset{basicstyle=\ttfamily\footnotesize,backgroundcolor=\color{codegray},
+  breaklines=true,frame=single,language=C,columns=fullflexible,keepspaces=true,
+  literate={á}{{\'a}}1 {à}{{\`a}}1 {ả}{{\h a}}1 {ã}{{\~a}}1 {ạ}{{\d a}}1}
+
+\input{chapters/macros}
+
+\begin{document}
+\input{chapters/00_cover}
+\input{chapters/00_abstract}
+\input{chapters/00_abbrev}
+\setcounter{tocdepth}{1}
+{\footnotesize\singlespacing\setlength{\parskip}{0pt}\tableofcontents}
+
+\input{chapters/01_gioi_thieu}
+\input{chapters/02_co_so_ly_thuyet}
+\input{chapters/03_he_thong_phan_cung}
+\input{chapters/04_phan_mem_node}
+\input{chapters/05_truyen_thong_cloud}
+\input{chapters/06_thuc_nghiem}
+\input{chapters/07_ket_luan}
+
+\bibliographystyle{unsrt}
+\bibliography{references}
+\end{document}

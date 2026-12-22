@@ -1,0 +1,31 @@
+\chapter{Cơ sở lý thuyết}\label{ch:theory}
+\section{Kiến trúc phần mềm và nền tảng Cortex-M3}
+Super-loop bị một việc chờ lâu chặn tất cả; RTOS preemptive cho nhiều luồng độc lập có ưu tiên và việc chờ không chiếm CPU, đổi lại tốn RAM (mỗi task một ngăn xếp) và phải xử lý tranh chấp tài nguyên. Vì chờ chuyển đổi của cảm biến kéo dài 20--180\,ms, SGP40 cần đúng 1\,s, bụi UART cần rút byte kịp còn mạng và hiển thị không được làm trễ việc đo, đề tài chọn RTOS.
+
+Cortex-M3 có hai con trỏ ngăn xếp: MSP (nhân, ISR) và PSP (task), nên mỗi task có ngăn xếp riêng. Bộ lập lịch dùng ba ngoại lệ: \emph{SVCall} (khởi chạy task đầu), \emph{PendSV} (chuyển ngữ cảnh, ưu tiên thấp nhất để không cắt ngang ISR) và \emph{SysTick} (nhịp 1\,ms).
+
+\section{Hệ điều hành thời gian thực}
+Task ở một trong các trạng thái Ready, Running, Blocked. Bộ lập lịch \emph{ưu tiên preemptive} luôn chạy task Ready có ưu tiên cao nhất; các task cùng ưu tiên luân phiên theo lát cắt thời gian (round-robin). Task định kỳ dùng \texttt{delay\_until} (thức dậy tại thời điểm tuyệt đối) thay vì \texttt{delay} để không trôi pha.
+
+\paragraph{Rate-Monotonic.} Với $N$ task định kỳ độc lập có chu kỳ $T_i$ và thời gian thực thi xấu nhất $C_i$, độ sử dụng CPU là $U=\sum C_i/T_i$. RM gán ưu tiên cố định theo chu kỳ (ngắn hơn thì cao hơn); Liu và Layland chứng minh điều kiện \emph{đủ} \cite{liu1973}:
+\begin{equation}
+U\le N\left(2^{1/N}-1\right),
+\end{equation}
+giảm dần về $\ln 2\approx0{,}693$ khi $N$ lớn (với $N=11$ là $0{,}715$). tập có $U$ lớn hơn vẫn có thể lập lịch được nhưng phải kiểm tra chính xác hơn.
+
+\paragraph{Đảo ngược ưu tiên, liên lạc giữa task, watchdog.} Khi task ưu tiên thấp giữ tài nguyên mà task ưu tiên cao cần, task trung bình có thể chen vào làm task cao bị chặn lâu tuỳ ý (\emph{đảo ngược ưu tiên}); giao thức kế thừa ưu tiên (PIP) nâng tạm ưu tiên của người giữ lên bằng người chờ cao nhất. Hai kiểu liên lạc chính: dùng chung tài nguyên có khoá (mutex, vùng găng, khoá scheduler) và truyền thông điệp (queue cho dữ liệu cần xử lý, event flags để báo ``có số liệu mới''). Watchdog là bộ đếm phần cứng phải được nạp lại đều đặn, nếu phần mềm treo thì bộ đếm tràn và reset vi điều khiển; đề tài chỉ nạp IWDG khi các task lõi báo còn sống qua cờ heartbeat (Chương~\ref{ch:sw}).
+
+\section{Giao tiếp ngoại vi}
+\paragraph{I2C} là bus hai dây SDA, SCL dạng \emph{open-drain} có điện trở kéo lên, nhiều slave, tốc độ chuẩn đến 100\,kbps. START là SDA xuống thấp khi SCL cao, STOP là ngược lại; dữ liệu MSB trước, bit thứ chín mỗi byte là ACK/NACK; đọc thanh ghi dùng \emph{Repeated Start}. I2C không có timeout nên một slave lỗi có thể treo bus.
+
+\paragraph{UART} truyền không đồng bộ, khung 8N1 (10 bit/byte): mỗi byte mất khoảng 1,04\,ms ở 9600\,bps và 87\,$\mu$s ở 115200\,bps. STM32 sinh baud bằng $f_{\mathrm{baud}}=f_{\mathrm{PCLK}}/\mathrm{BRR}$; với 8\,MHz, BRR $=833$ cho khoảng 9604\,bps và BRR $=69$ cho khoảng 115\,942\,bps (lệch $+0{,}64\,\%$, trong dung sai thông thường).
+
+\paragraph{SPI} là bus đồng bộ song công bốn dây SCK, MOSI, MISO, CS; ở đề tài SPI1 chạy $f_{PCLK}/2=4$\,MHz, CPOL=0, CPHA=0, kết hợp DMA để đẩy khung hình mà không chiếm CPU.
+
+\paragraph{Modbus RTU và CRC16.} Khung Modbus RTU gồm địa chỉ, mã hàm, dữ liệu và CRC16 (byte thấp trước) \cite{modbuscrc,s8modbus}. CRC16-Modbus khởi tạo \code{0xFFFF}, XOR từng byte rồi dịch phải 8 lần, nếu bit thấp bằng 1 thì XOR với \code{0xA001}. Đề tài dùng chính phép CRC này cho khung STM32--ESP32 (Chương~\ref{ch:comm}) và cho phản hồi của S8; cảm biến Sensirion dùng CRC-8 riêng (đa thức \code{0x31}) cho từng từ 16 bit \cite{sht31}.
+
+\section{Chu kỳ lấy mẫu và báo cáo dữ liệu}\label{sec:cycle}
+Chu kỳ lấy mẫu của từng cảm biến lấy theo datasheet (SGP40 1\,s; BME680 chế độ công suất thấp 3\,s; S8 LP 4\,s). Chu kỳ \emph{báo cáo} lên đám mây là lựa chọn riêng, thường dài hơn. Các tiêu chuẩn đưa ra khoảng ghi dữ liệu tối đa để tham chiếu: RESET Air yêu cầu monitor loại A xuất dữ liệu ít nhất mỗi phút, loại B mỗi 5 phút \cite{resetair}; WELL v2 yêu cầu đo PM và CO$_2$ không quá 10 phút, chất khác không quá 1 giờ \cite{well2}; ASHRAE 55 yêu cầu đo nhiệt độ và độ ẩm không quá 5 phút \cite{ashrae55}. Đề tài chỉ dùng các mốc này làm \emph{tham chiếu}, không tuyên bố đạt chuẩn; nhóm đề xuất 60\,s cho triển khai thật, còn 16\,s ở bản demo để quan sát dashboard.
+
+\section{Mô hình IoT và ThingsBoard}
+Kiến trúc IoT gồm lớp thiết bị, lớp gateway (gom dữ liệu, đổi UART sang Wi-Fi/HTTPS, che sự không ổn định của mạng) và lớp đám mây (lưu chuỗi thời gian, dashboard, cảnh báo). Với \emph{Device API} qua HTTP của ThingsBoard, thiết bị gửi telemetry bằng \code{POST /api/v1/<token>/telemetry} với thân JSON, mỗi thiết bị một token truy cập \cite{thingsboard}.

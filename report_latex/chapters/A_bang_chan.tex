@@ -1,0 +1,17 @@
+\chapter{Bảng chân STM32F103}\label{app:pins}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{lp{5cm}X}\toprule
+Ngoại vi & Chân & Thiết bị\\\midrule
+USART1 (9600) & PA9 TX, PA10 RX & Senseair S8\\
+USART2 (9600) & PA2 TX, PA3 RX & ZH03B\\
+USART3 (115200) & PB10 TX, PB11 RX, PB1 DE/RE & ESP32 (RS485 DE/RE)\\
+I2C bit-bang & PB6 SCL, PB7 SDA & SHT31, SGP40, BME680, BH1750\\
+SPI1 (remap) & PB3 SCK, PB5 MOSI, PB4 CS, PB12 DC, PB13 RST & ILI9341\\
+Đèn nền & PB8 & GPIO + ngắt TIM4\\
+LED cảnh báo & PB9 & LED ngoài (active HIGH)\\
+LED trạng thái & PC13 & active LOW\\
+Nút & PA0 (EXTI0) & Wake/độ sáng\\
+\code{NODE\_ID} & PB15 & GND = 1, hở = 2\\\bottomrule
+\end{tabularx}
+\caption{Ánh xạ chân (từ mcal/*.c).}
+\end{table}

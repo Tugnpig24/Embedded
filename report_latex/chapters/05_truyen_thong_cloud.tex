@@ -1,0 +1,149 @@
+\chapter{Truyền thông và đám mây}\label{ch:comm}
+
+\section{Giao thức STM32--ESP32}
+\subsection{Khung truyền}
+Mỗi khung gồm tiêu đề cố định 6 byte, phần dữ liệu tối đa 36 byte và hai byte CRC16 (Hình~\ref{fig:frame}). Hai byte \texttt{AA 55} đánh dấu đầu khung để bên nhận đồng bộ lại khi mất byte; CRC16-Modbus (khởi tạo \texttt{0xFFFF}, đa thức \texttt{0xA001}) tính trên $6+\mathrm{LEN}$ byte đầu và gửi byte thấp trước. Các số nhiều byte dùng little-endian.
+\begin{figure}[H]\centering
+\begin{tikzpicture}[fc/.style={draw,minimum height=7mm,font=\scriptsize,inner sep=3pt,anchor=west}]
+\node[fc] (f1) at (0,0) {\texttt{AA}}; \node[fc,right=0pt of f1] (f2) {\texttt{55}}; \node[fc,right=0pt of f2] (f3) {NODE\_ID};
+\node[fc,right=0pt of f3] (f4) {TYPE}; \node[fc,right=0pt of f4] (f5) {SEQ}; \node[fc,right=0pt of f5] (f6) {LEN};
+\node[fc,right=0pt of f6,minimum width=2.4cm] (f7) {PAYLOAD (0--36 B)}; \node[fc,right=0pt of f7] (f8) {CRC\_L}; \node[fc,right=0pt of f8] (f9) {CRC\_H};
+\draw[<->] ([yshift=-3mm]f1.south west) -- node[below,font=\tiny]{tiêu đề: 6 byte} ([yshift=-3mm]f6.south east);
+\draw[<->] ([yshift=-3mm]f8.south west) -- node[below,font=\tiny]{CRC16} ([yshift=-3mm]f9.south east);
+\draw[<->] ([yshift=4mm]f1.north west) -- node[above,font=\tiny]{CRC tính trên $6+\mathrm{LEN}$ byte} ([yshift=4mm]f7.north east);
+\end{tikzpicture}
+\caption{Cấu trúc khung truyền STM32--ESP32.}\label{fig:frame}
+\end{figure}
+\begin{table}[H]\centering\small
+\begin{tabular}{llll}\toprule
+TYPE & Tên & Hướng & Nội dung\\\midrule
+0x01 & DATA & STM$\to$ESP & 30\,B số liệu, mỗi 4\,s\\
+0x02 & PING & STM$\to$ESP & 4\,B tick, mỗi 3\,s\\
+0x03 & PONG & ESP$\to$STM & 4\,B giờ (UTC+7) hoặc rỗng\\
+0x04 & ACK & ESP$\to$STM & như PONG, giữ SEQ của DATA\\\bottomrule
+\end{tabular}
+\caption{Các loại khung.}
+\end{table}
+Thời gian phát một khung 38\,B ở 115200\,bps khoảng 3,3\,ms.
+
+\paragraph{Payload DATA (30 byte, little-endian).} Giải mã trong \code{gw::decode\_data} (phía ESP32) và dựng ở \code{gateway\_proto.c} (phía STM32); số liệu dùng số nguyên cố định (nhân 100), không dùng số thực. Bảng~\ref{tab:payload} liệt kê các trường.
+\begin{table}[H]\centering\footnotesize
+\begin{tabularx}{\textwidth}{rllX}\toprule
+Offset & Kiểu & Trường & Đơn vị / ghi chú\\\midrule
+0 & u8 & \code{online\_mask} & bit0 SHT31, bit1 SGP40, bit2 BME680, bit3 BH1750, bit4 ZH03B, bit5 S8\\
+1 & u8 & \code{alarm\_mask} & bit0 PM2.5, bit1 CO$_2$, bit2 nhiệt độ, bit3 VOC\\
+2, 4 & i16, u16 & \code{sht31\_temp\_x100}, \code{sht31\_rh\_x100} & \textdegree C $\times100$ (có thể âm); \%RH $\times100$\\
+6 & u16 & \code{sgp40\_sraw} & giá trị thô\\
+8, 10, 14, 16 & i16, u32, u16, u32 & \code{bme680\_temp\_x100}, \code{\_press\_pa}, \code{\_hum\_x100}, \code{\_gas\_ohm} & \textdegree C $\times100$; Pa; \%RH $\times100$; $\Omega$\\
+20 & u16 & \code{bh1750\_lux} & lux\\
+22, 24, 26 & u16 & \code{zh03b\_pm1}, \code{\_pm25}, \code{\_pm10} & $\mu$g/m$^3$\\
+28 & u16 & \code{s8\_co2\_ppm} & ppm\\\bottomrule
+\end{tabularx}
+\caption{Bố cục payload DATA (tổng 30 byte).}\label{tab:payload}
+\end{table}
+\subsection{FSM nhận khung}\label{sec:fsm}
+Phía ESP32 xử lý từng byte đến bằng máy trạng thái chín trạng thái (\code{gw::Parser}, Hình~\ref{fig:fsm9}); phía STM32 (nhận ACK/PONG) dùng bản gọn ba trạng thái: chờ \texttt{AA}, chờ \texttt{55}, rồi gom byte theo chỉ số cho đến khi đủ $8+\mathrm{LEN}$ byte, và chỉ nhận khung có \code{NODE\_ID} trùng node hoặc \texttt{0xFF}. Trong code, logic kế tiếp là câu lệnh \code{switch} theo trạng thái, bộ nhớ trạng thái là biến \code{st\_}, ngõ ra là việc ghi byte vào bộ đệm, đếm lỗi hoặc trả khung hợp lệ; vì hành động phụ thuộc cả byte vào lẫn trạng thái (ví dụ ở S9 tuỳ CRC đúng hay sai) nên máy gần kiểu Mealy hơn Moore.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[>={Stealth},lbl/.style={font=\tiny,align=center},node distance=1.6cm]
+\node[lecstate] (s1) at (0,0) {S1\\SOF1};
+\node[lecstate] (s2) at (3,0) {S2\\SOF2};
+\node[lecstate] (s3) at (6,0) {S3\\NODE};
+\node[lecstate] (s4) at (9,0) {S4\\TYPE};
+\node[lecstate] (s5) at (12,0) {S5\\SEQ};
+\node[lecstate] (s6) at (12,-3) {S6\\LEN};
+\node[lecstate] (s7) at (8.5,-3) {S7\\PAYLOAD};
+\node[lecstate] (s8) at (5,-3) {S8\\CRC\_L};
+\node[lecstate] (s9) at (1.5,-3) {S9\\CRC\_H};
+\draw[->] (s1)--node[above,lbl]{\texttt{AA}}(s2);
+\draw[->] (s2)--node[above,lbl]{\texttt{55}}(s3);
+\draw[->] (s3)--node[above,lbl]{byte}(s4);
+\draw[->] (s4)--node[above,lbl]{byte}(s5);
+\draw[->] (s5)--node[right,lbl]{byte}(s6);
+\draw[->] (s6)--node[above,lbl]{$0<\mathrm{LEN}\le36$}(s7);
+\draw[->] (s7)--node[above,lbl]{đủ LEN byte}(s8);
+\draw[->] (s8)--node[above,lbl]{byte}(s9);
+\path (s1) edge[->,loop above] node[lbl]{khác \texttt{AA}} (s1);
+\path (s2) edge[->,loop above] node[lbl]{\texttt{AA}} (s2);
+\draw[->] (s2) to[bend left=25] node[below,lbl]{khác \texttt{55}, \texttt{AA}} (s1);
+\path (s7) edge[->,loop below] node[lbl]{chưa đủ byte} (s7);
+\draw[->] (s6) to[bend right=35] node[below=2pt,lbl,pos=.3]{LEN $>36$: lỗi độ dài} (s1);
+\draw[->] (s6) to[bend left=18] node[above,lbl,pos=.5]{LEN $=0$} (s8);
+\draw[->] (s9) to[bend left=35] node[left,lbl]{CRC đúng: trả khung;\\CRC sai: đếm lỗi} (s1);
+\end{tikzpicture}
+\caption{Sơ đồ trạng thái bộ nhận khung 9 trạng thái (chuyển trạng thái ghi điều kiện byte vào).}\label{fig:fsm9}
+\end{figure}
+
+Ở S2, nếu gặp \texttt{AA} liên tiếp máy giữ nguyên S2 nên vẫn đồng bộ lại được khi có byte rác phía trước; LEN lớn hơn 36 tính vào bộ đếm lỗi độ dài, sai CRC tính vào bộ đếm lỗi CRC. Trong phiên thực nghiệm cả hai bộ đếm đều bằng 0 (Chương~\ref{ch:exp}).
+
+\section{ESP32 gateway}\label{sec:gateway}
+ESP32 đóng vai trò cổng: nhận khung từ hai node qua UART, trả xác nhận ngay, gộp dữ liệu và đẩy lên đám mây qua Wi-Fi. Mã nguồn là sketch Arduino-ESP32 (chạy trên FreeRTOS) cùng thư viện giao thức thuần C++ \code{gw\_proto} không phụ thuộc Arduino, nên kiểm thử được trên máy tính.
+
+\subsection{Kết nối vật lý}
+Mỗi node dùng một cổng UART riêng của ESP32, TX/RX nối chéo, chung GND, logic 3,3\,V, 115200\,bps 8N1: node A trên UART2 (GPIO16 RX, GPIO17 TX), node B trên UART1 gán lại chân (GPIO26 RX, GPIO25 TX, vì chân mặc định của UART1 nối với flash). Bộ đệm nhận mỗi cổng 512\,byte; task nhận đọc mỗi 5\,ms (khoảng 57\,byte ở 115200\,bps) nên không tràn.
+
+\subsection{Mô hình task}
+ESP32 dùng cùng triết lý với node STM32: mỗi việc một task, nối với nhau bằng queue (Bảng~\ref{tab:esptasks}); ACK/PONG được trả ở task nhận, \emph{trước} khi dữ liệu đi lên cloud.
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{lXrl}\toprule
+Task & Việc làm & Ưu tiên & Chu kỳ\\\midrule
+\code{taskNodeRx} (hai bản, A và B) & Đọc UART, FSM ghép khung, trả ACK/PONG, đẩy gói vào queue & 3 & 5\,ms\\
+\code{taskUplink} & Gộp trung bình, dựng JSON, HTTPS POST (duy nhất đụng mạng) & 2 & chờ queue $\le200$\,ms\\
+\code{taskSupervisor} & Đánh dấu node offline nếu $>9$\,s không có khung & 2 & 500\,ms\\
+\code{taskStatus} & In báo cáo trạng thái ra serial & 1 & 5\,s\\\bottomrule
+\end{tabularx}
+\caption{Các task FreeRTOS trên ESP32 (ưu tiên số lớn chạy trước, như nhân của STM32).}\label{tab:esptasks}
+\end{table}
+Task nhận có ưu tiên cao nhất vì phải rút UART kịp và trả ACK nhanh; task đẩy cloud có thể bị chặn nhiều giây khi mạng chậm nên đặt thấp hơn.
+
+\subsection{Hàng đợi giữa các task}
+Task nhận và task đẩy cloud liên lạc \emph{một chiều không khoá} qua queue 8 phần tử: bên gửi dùng \code{xQueueSend} với thời gian chờ 0, nếu queue đầy thì bỏ gói và tăng \code{q\_drop}; bên nhận chờ có thời hạn 200\,ms. Cách này tách mạng khỏi tầng truyền: Wi-Fi chậm không làm tắc việc đọc UART. Trường hợp xấu nhất là task đẩy bị chặn trong một lần POST đến thời gian chờ 5\,s; mỗi node gửi DATA không nhanh hơn 4\,s nên trong 5\,s có tối đa 4 gói (2 mỗi node), nhỏ hơn dung lượng 8.
+
+\subsection{Gộp dữ liệu theo cửa sổ}
+Node gửi DATA mỗi 4\,s nhưng không cần đẩy từng gói lên cloud. Với mỗi node, \code{gw::Aggregator} cộng dồn các gói trong cửa sổ và tính trung bình làm tròn; ba quy tắc chính:
+\begin{itemize}
+\item \textbf{Đếm mẫu riêng cho từng cảm biến.} Cảm biến offline không có mẫu nên không bị tính vào trung bình (không kéo về 0) và không được đưa vào JSON.
+\item \textbf{Cờ cảnh báo lấy theo mẫu mới nhất}, không trung bình.
+\item \textbf{Điều kiện đẩy:} gói đầu tiên đẩy ngay; sau đó mỗi 16\,s (bằng 4 chu kỳ DATA) hoặc ngay khi cờ cảnh báo đổi so với lần đẩy trước. Hình~\ref{fig:cloudtiming} minh hoạ.
+\end{itemize}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=0.36cm,y=0.8cm,>={Stealth},lbl/.style={font=\scriptsize,anchor=east}]
+\node[lbl] at (-0.5,3) {PING (3\,s)}; \node[lbl] at (-0.5,2) {DATA (4\,s)}; \node[lbl] at (-0.5,1) {Đẩy cloud};
+\foreach \t in {3,6,...,30}{\draw[thick] (\t,2.8)--(\t,3.2);}
+\foreach \t in {4,8,...,32}{\fill (\t,2) circle (0.09);}
+\draw[->] (4,0.5)--(4,1.2) node[above,font=\tiny]{1 mẫu};
+\draw[->] (20,0.5)--(20,1.2) node[above,font=\tiny]{4 mẫu};
+\draw[->,red] (24,0.5)--(24,1.2) node[above,font=\tiny,red]{1 mẫu (cảnh báo đổi)};
+\draw[<->,gray] (4,0.2) -- node[below,font=\tiny]{16\,s} (20,0.2);
+\draw[<->,gray] (20,0.2) -- node[below,font=\tiny,pos=.6]{4\,s} (24,0.2);
+\draw[->] (0,-0.6)--(34,-0.6) node[right,font=\scriptsize]{$t$ (s)};
+\foreach \t in {0,4,...,32}{\draw (\t,-0.5)--(\t,-0.7) node[below,font=\tiny]{\t};}
+\end{tikzpicture}
+\caption{Chuỗi thời gian từ node đến cloud: DATA mỗi 4\,s, PING mỗi 3\,s; ESP32 gộp cửa sổ 16\,s (4 gói) rồi đẩy, hoặc đẩy ngay khi cờ cảnh báo đổi.}\label{fig:cloudtiming}
+\end{figure}
+Chu kỳ 16\,s chỉ phục vụ trình diễn; triển khai thật đề xuất 60\,s (mục~\ref{sec:cycle}), tức 15 chu kỳ DATA giữa hai lần đẩy.
+
+\subsection{Trạng thái node và mất kết nối}
+\code{taskSupervisor} kiểm tra mỗi 500\,ms; node đang online mà quá 9\,s không có khung nào thì bị đánh dấu offline, và online lại khi nhận khung đầu tiên. Ngưỡng 9\,s (ba lần chu kỳ PING) cũng là ngưỡng STM32 dùng để phát hiện gateway offline.
+
+\subsection{Giờ NTP}
+ESP32 đồng bộ NTP (UTC+7, \code{pool.ntp.org}, \code{time.google.com}). Mỗi ACK/PONG mang 4\,byte là số giây trong ngày (little-endian) nếu đã có giờ hợp lệ, ngược lại gửi khung rỗng; node dùng giá trị này để hiển thị đồng hồ (chưa có giờ thì màn hình hiện \code{TIME --:--:--}). Dấu thời gian telemetry do ThingsBoard gán khi nhận.
+
+\subsection{Kiểm thử giao thức}
+Phần giao thức (khung, CRC, parser, JSON, bộ gộp) viết bằng C++ thuần để chạy trên máy tính. Bài kiểm tra dựng khung bằng một bản sao hàm dựng khung của STM32 rồi so từng byte với bản của ESP32, cùng các vector CRC, phân tích khung, JSON và bộ gộp; kết quả \emph{ALL CHECKS PASSED}. Sketch biên dịch với \code{arduino-cli} dùng khoảng 1,09\,MB flash (83\,\%) và 52\,KB RAM tĩnh (15\,\%).
+
+\section{ThingsBoard và dashboard}
+\subsection{Đẩy dữ liệu}
+Mỗi lần đẩy là một \code{HTTP POST} tới \code{https://<host>/api/v1/<token>/telemetry} \cite{thingsboard}, thân là JSON phẳng chỉ chứa các cảm biến đang online (khoảng 300\,byte với sáu cảm biến), ví dụ \code{\{"temperature":25.31,"humidity":49.26,"co2":582,...\}}. Nhiệt độ và độ ẩm được in từ số nguyên nhân 100 (không dùng số thực). Mỗi node STM32 là một thiết bị riêng trên ThingsBoard với access token riêng, nên ESP32 chọn token theo \code{NODE\_ID} trong khung.
+
+Kết nối TLS được giữ giữa các lần gửi (keep-alive), thời gian chờ 5\,s. Mã \code{200} là thành công, \code{401} là sai token, mã âm là lỗi mạng/TLS; tất cả đều được đếm và ghi log. Nếu mất Wi-Fi thì gói bị bỏ nhưng node vẫn nhận ACK vì ACK trả ở tầng UART. Chứng chỉ máy chủ \emph{không} được kiểm tra (\code{setInsecure()}) vì đây là bản trình diễn; triển khai thật phải ghim chứng chỉ CA. MQTT bị loại vì cổng 1883/8883 không truy cập được.
+\subsection{Dashboard \code{env-embedded}}
+Sáu thẻ KPI, biểu đồ CO$_2$/ánh sáng/VOC thô, bảng \emph{All Nodes Telemetry} (14 cột) và cột cảnh báo đỏ/xanh; chọn Node-01/Node-02 bằng bấm hàng.
+\begin{figure}[H]\centering
+\includegraphics[width=0.56\textwidth]{tb_dashboard.png}
+\caption{Dashboard \code{env-embedded}: sáu thẻ KPI và biểu đồ nhiệt độ/độ ẩm, bụi PM, CO$_2$, ánh sáng của Node-02.}\label{fig:tb1}
+\end{figure}
+\begin{figure}[H]\centering
+\includegraphics[width=0.52\textwidth]{tb_table.png}
+\caption{Biểu đồ VOC, bảng trạng thái và cảnh báo (ô đỏ \code{ALARM} cho PM2.5 của Node-02) và bảng \emph{All Nodes Telemetry}. Node-01 không có số liệu cảm biến thật (\code{Mask} bằng 0).}\label{fig:tb2}
+\end{figure}

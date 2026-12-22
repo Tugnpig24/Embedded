@@ -1,0 +1,22 @@
+\chapter{Payload DATA 30 byte}\label{app:payload}
+Phần dữ liệu của khung DATA (TYPE \texttt{0x01}) dài đúng 30 byte, little-endian, giải mã trong \code{gw::decode\_data} (\code{esp32\_gateway/gw\_proto.cpp}) và dựng ở \code{stm32\_node/drivers/gateway\_proto.c}. Số liệu dùng số nguyên cố định (nhân 100), không dùng số thực.
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{rllX}\toprule
+Offset & Kiểu & Trường & Đơn vị / ghi chú\\\midrule
+0 & u8 & \code{online\_mask} & bit0 SHT31, bit1 SGP40, bit2 BME680, bit3 BH1750, bit4 ZH03B, bit5 S8\\
+1 & u8 & \code{alarm\_mask} & bit0 PM2.5, bit1 CO$_2$, bit2 nhiệt độ, bit3 VOC\\
+2 & i16 & \code{sht31\_temp\_x100} & \textdegree C $\times100$ (có thể âm)\\
+4 & u16 & \code{sht31\_rh\_x100} & \%RH $\times100$\\
+6 & u16 & \code{sgp40\_sraw} & giá trị thô\\
+8 & i16 & \code{bme680\_temp\_x100} & \textdegree C $\times100$ (có thể âm)\\
+10 & u32 & \code{bme680\_press\_pa} & Pa\\
+14 & u16 & \code{bme680\_hum\_x100} & \%RH $\times100$\\
+16 & u32 & \code{bme680\_gas\_ohm} & $\Omega$\\
+20 & u16 & \code{bh1750\_lux} & lux\\
+22 & u16 & \code{zh03b\_pm1} & $\mu$g/m$^3$\\
+24 & u16 & \code{zh03b\_pm25} & $\mu$g/m$^3$\\
+26 & u16 & \code{zh03b\_pm10} & $\mu$g/m$^3$\\
+28 & u16 & \code{s8\_co2\_ppm} & ppm\\\bottomrule
+\end{tabularx}
+\caption{Bố cục payload DATA (tổng 30 byte).}
+\end{table}

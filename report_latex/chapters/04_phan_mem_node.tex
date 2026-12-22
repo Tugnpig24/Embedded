@@ -1,0 +1,157 @@
+\chapter{Thiết kế phần mềm node STM32}\label{ch:sw}
+
+\section{Phiên bản Non-RTOS (super-loop) dùng để đối chiếu}\label{sec:nonrtos}
+Trước khi viết nhân RTOS, nhóm làm một firmware super-loop cho cùng phần cứng cảm biến, không dùng HAL/CMSIS. Bản này đọc 6 cảm biến nhưng chưa có màn hình, gateway, cảnh báo và PWM đèn nền.
+\begin{itemize}
+\item \textbf{Nhịp thời gian:} TIM2 (IRQ 28) ngắt mỗi 1\,ms để tăng \code{s\_tick\_ms}; \code{millis()} trả về bộ đếm này. Mọi việc chờ đều so \code{now - t\_mark} thay vì gọi \code{delay\_ms()}.
+\item \textbf{Vòng lặp chính:} \code{zh03b\_task()} $\to$ \code{senseair\_s8\_task(now)} $\to$ \code{i2c\_sensors\_task(now)} $\to$ nháy LED PC13 mỗi 500\,ms $\to$ \code{\_\_WFI()}. CPU ngủ tới ngắt kế tiếp (TIM2 hoặc USART RX) nên vòng lặp chạy khoảng 1000 lần/s.
+\item \textbf{I2C bằng máy trạng thái 4 bước:} trạng thái 0 (mỗi 1000\,ms) đọc BH1750 và kích SHT31; trạng thái 1 (sau 20\,ms) đọc SHT31, kích SGP40 kèm bù nhiệt ẩm và kích BME680; trạng thái 2 (sau 40\,ms) đọc SGP40; trạng thái 3 (sau 180\,ms) đọc BME680 rồi quay về 0. Mỗi lần gọi chỉ làm một bước rồi trả về.
+\item \textbf{UART:} ngắt RXNE (IRQ 37/38) đẩy byte vào bộ đệm vòng 64\,B; ZH03B (tự gửi khung 24\,B mỗi giây) được phân tích theo header \code{0x42 0x4D} và checksum; S8 được hỏi Modbus mỗi 2000\,ms và kiểm CRC16.
+\end{itemize}
+Điểm yếu của mô hình này là mọi việc chia chung một vòng lặp: thao tác dài nhất (gửi 8 byte cho S8 bằng polling, giao dịch I2C) làm trễ mọi việc khác, và khi thêm LCD, gateway, cảnh báo thì máy trạng thái phình ra, khó giữ thời gian đáp ứng. Mục~\ref{sec:cmp} so sánh hai phiên bản bằng số đo trên mạch.
+
+\section{Nhân RTOS tự viết}\label{sec:rtos}
+Nhân gồm khoảng 500 dòng C (\code{rtos\_kernel.c}) và 57 dòng assembly Cortex-M3 (\code{rtos\_port.s}), viết hoàn toàn ở mức thanh ghi.
+
+\subsection{Task, TCB và chuyển ngữ cảnh}
+Mỗi task ở một trong ba trạng thái Ready, Running, Blocked; nhân chia Blocked thành năm lý do chờ (\code{DELAYED}, \code{WAIT\_MUTEX}, \code{WAIT\_EVENT}, \code{WAIT\_Q\_RECV}, \code{WAIT\_Q\_SEND}). Tối đa \code{RTOS\_MAX\_TASKS = 12} task, hiện dùng 11 (gồm Idle). Mỗi task có một khối điều khiển \code{rtos\_tcb\_t} giữ con trỏ ngăn xếp \code{sp}, tên, \code{id}, ưu tiên gốc \code{base\_prio} và hiện hành \code{prio}, trạng thái, \code{wake\_tick} và đối tượng đang chờ. \textbf{Trường \code{sp} bắt buộc nằm ở offset 0} vì mã assembly nạp/lưu con trỏ này bằng một lệnh \code{ldr}/\code{str} trực tiếp lên địa chỉ TCB.
+
+Chuyển ngữ cảnh dùng ba ngoại lệ của Cortex-M3 \cite{cortexm3}:
+\begin{itemize}
+\item \textbf{SysTick} (1\,ms, \code{SYST\_RVR = 8000 - 1} ở 8\,MHz): tăng bộ đếm tick, đánh thức task hết hạn trễ, yêu cầu đổi task khi cần.
+\item \textbf{PendSV} (ưu tiên thấp nhất): phần cứng đã tự lưu R0--R3, R12, LR, PC, xPSR; PendSV lưu thêm R4--R11 (\code{stmdb}), ghi \code{sp} vào TCB, gọi \code{rtos\_select\_next\_task}, nạp R4--R11 của task mới (\code{ldmia}) và trả về bằng \code{EXC\_RETURN = 0xFFFFFFFD} (Thread mode, dùng PSP).
+\item \textbf{SVC}: chạy một lần để nạp ngữ cảnh của task đầu tiên và chuyển CPU sang PSP.
+\end{itemize}
+
+\subsection{Lập lịch}
+Bộ lập lịch là \emph{preemptive theo ưu tiên cố định}: số \code{prio} lớn chạy trước. \code{rtos\_select\_next\_task} duyệt vòng từ task kế tiếp và chọn task Ready có ưu tiên cao nhất; các task bằng nhau luân phiên theo \emph{round-robin} với lát cắt 5\,ms (SysTick kích PendSV khi tick chia hết cho 5). Độ phức tạp mỗi lần chọn và mỗi tick là $O(N)$ với $N=11$.
+
+\paragraph{Chu kỳ không trôi pha.} Task đo định kỳ dùng \code{rtos\_delay\_until(\&last\_wake, T)} thay vì \code{rtos\_delay(T)}: nếu thân task mất $c$ ms (ví dụ SHT31 chờ thêm khoảng 20\,ms), \code{rtos\_delay(1000)} cho chu kỳ thực $1000+c$, còn \code{rtos\_delay\_until} cố định các thời điểm thức dậy là bội số của $T$. Đây là điều kiện bắt buộc của SGP40 (đúng 1\,s). Nếu một vòng chạy quá chu kỳ, hàm không ngủ và đuổi kịp.
+
+\paragraph{Gán ưu tiên.} Việc cần phản ứng nhanh hoặc liên quan truyền thông có ưu tiên cao (Monitor, Gateway = 5), hai task UART có hạn nhận dữ liệu cao vừa (ZH03B, S8 = 4), bốn cảm biến I2C và Packager = 3, hiển thị thấp nhất (LCD = 2), Idle = 0, phù hợp tinh thần Rate-Monotonic: chu kỳ ngắn hoặc hạn chót chặt thì ưu tiên cao hơn.
+
+\subsection{Đồng bộ và liên lạc giữa các task}
+\begin{itemize}
+\item \textbf{Mutex} (\code{rtos\_mutex\_t}) có kế thừa ưu tiên: khi task ưu tiên cao chờ mutex do task ưu tiên thấp giữ, nhân nâng \code{prio} của người giữ lên bằng người chờ; khi nhả thì trả về \code{base\_prio} và đánh thức người chờ ưu tiên cao nhất. Chỉ kế thừa một cấp (không bắc cầu). Dự án chỉ có một mutex, \code{g\_i2c1\_mutex}, và mọi task dùng nó đều ở ưu tiên 3, nên kế thừa ưu tiên \emph{có sẵn nhưng chưa bao giờ được kích hoạt} trong cấu hình hiện tại.
+\item \textbf{Event flags} (\code{rtos\_event\_t}): nhóm 32 cờ, chờ theo \code{ANY} hoặc \code{ALL}, có timeout; dùng cho \code{g\_sensor\_events} (cảm biến có số liệu mới), \code{g\_hb\_events} (heartbeat cho watchdog), \code{g\_sys\_events} (làm mới LCD, cảnh báo, đánh thức).
+\item \textbf{Queue} (\code{rtos\_queue\_t}): vòng, phần tử cố định, gửi/nhận có timeout; hai hàng đợi 4 gói \code{SensorPacket\_t}: \code{g\_q\_monitor} và \code{g\_q\_gateway}.
+\item \textbf{Vùng găng:} vào/ra vùng găng bằng \code{crit\_enter} và \code{crit\_exit} tắt ngắt bằng PRIMASK (rất ngắn); \code{rtos\_sched\_lock} và \code{rtos\_sched\_unlock} chặn đổi task nhưng không chặn ngắt, dùng quanh mỗi giao dịch I2C.
+\end{itemize}
+
+\subsection{Bảng task và luồng phụ thuộc}
+Bảng~\ref{tab:tasks} liệt kê 11 task. Luồng dữ liệu: các task cảm biến (T1--T6) đặt cờ trong \code{g\_sensor\_events} $\to$ Packager (T7) gom thành \code{SensorPacket\_t} $\to$ hai hàng đợi \code{g\_q\_monitor}, \code{g\_q\_gateway} $\to$ Monitor (T8, cảnh báo, LED, IWDG) và Gateway (T9, USART3); LCD (T10) nhận sự kiện làm mới qua \code{g\_sys\_events}. Tách tầng đo khỏi tầng truyền giúp thêm hoặc bớt cảm biến mà không sửa Gateway.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{rllrl}\toprule
+ID & Task & Ưu tiên & Stack (B) & Chu kỳ / kích hoạt\\\midrule
+0 & Idle\_PwrSave & 0 & 256 & \code{WFI} liên tục\\
+1 & T1\_SHT31 & 3 & 512 & 1000\,ms\\
+2 & T2\_SGP40 & 3 & 512 & 1000\,ms\\
+3 & T3\_BME680 & 3 & 640 & 3000\,ms\\
+4 & T4\_BH1750 & 3 & 512 & 1000\,ms\\
+5 & T5\_ZH03B & 4 & 512 & 200\,ms\\
+6 & T6\_SenseAir & 4 & 512 & 2000\,ms\\
+7 & T7\_Packager & 3 & 640 & sự kiện, gói $\ge$4000\,ms\\
+8 & T8\_Monitor & 5 & 640 & queue 500\,ms; IWDG mỗi 2\,s\\
+9 & T9\_Gateway & 5 & 768 & PING 3\,s; offline $>$9\,s\\
+10 & T10\_LCD\_TFT & 2 & 1024 & sự kiện hoặc 1000\,ms\\\bottomrule
+\end{tabular}
+\caption{Các task RTOS.}\label{tab:tasks}
+\end{table}
+
+\subsection{Phân tích thời gian}
+\subsubsection{Số đo thực tế}
+Từ log mô phỏng gateway (Danh sách~\ref{lst:espdbg}, khoảng cách gói lấy theo phiên chạy thật): khoảng cách giữa các gói DATA của một node là 3,98\,s, 4,12\,s, 3,98\,s (khoảng 4,0\,s, đúng cấu hình $\ge4000$\,ms); khoảng cách PING khoảng 3\,s; 0 lỗi CRC, 0 lỗi độ dài, 0 gói rớt hàng đợi. Phát một khung DATA 38\,B ở 115200\,bps mất khoảng 3,3\,ms (tính từ tốc độ baud).
+
+\subsubsection{Ước lượng tải CPU}
+Chưa có số đo thời gian chạy của từng task, nên bảng dưới chỉ là \emph{ước lượng} với giả định mỗi byte I2C mất khoảng 112\,$\mu$s (9 bit $\times$ 12,5\,$\mu$s) và CPU bận suốt giao dịch.
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrr}\toprule
+Nguồn tải & Thời gian CPU & Chu kỳ & Tải\\\midrule
+SHT31 (ghi 3 + đọc 7 byte I2C) & $\sim$1,2\,ms & 1000\,ms & $\sim$0,12\,\%\\
+SGP40 (ghi 9 + đọc 4 byte) & $\sim$1,6\,ms & 1000\,ms & $\sim$0,16\,\%\\
+BH1750 (đọc 3 byte) & $\sim$0,4\,ms & 1000\,ms & $\sim$0,04\,\%\\
+BME680 (5 lần ghi + đọc 18 byte) & $\sim$3,9\,ms & 3000\,ms & $\sim$0,13\,\%\\
+ZH03B (rút byte) & $<$0,1\,ms & 200\,ms & $<$0,05\,\%\\
+S8 (gửi 8 byte bằng polling TXE) & $\sim$6,3\,ms & 2000\,ms & $\sim$0,31\,\%\\
+Gateway (DATA 38\,B + PING 12\,B) & 3,3 + 1,0\,ms & 4\,s / 3\,s & $\sim$0,1\,\%\\
+SysTick duyệt 11 TCB & $\sim$15--25\,$\mu$s & 1\,ms & $\sim$2\,\%\\
+Ngắt TIM4 (PWM đèn nền) & $\sim$60 chu kỳ $\times$ 4000/s & liên tục & $\sim$3\,\%\\
+Làm mới LCD (SPI + DMA) & \emph{chưa biết} (giả sử 20--40\,ms) & 1000\,ms & $\sim$2--4\,\%\\\bottomrule
+\end{tabular}
+\caption{Ước lượng tải CPU từ tốc độ bit, lập trước khi đo (số đo thực ở mục~\ref{sec:cmp}).}
+\end{table}
+Tổng tải ước lượng khoảng 8--10\,\%. Với $N=11$ task, giới hạn Liu--Layland $U\le N(2^{1/N}-1)\approx0{,}715$ \cite{liu1973}, nên tải ước lượng thấp hơn nhiều lần; về nguyên tắc lịch vẫn khả thi dù ước lượng sai gấp vài lần. Đo thật bằng DWT (mục~\ref{sec:cmp}) cho tổng tải khoảng 15,8\,\%: các dòng cảm biến và Gateway khớp ước lượng, còn LCD (9,5\,\%) và chi phí nhân (SysTick 28\,$\mu$s mỗi tick, chọn task 36\,$\mu$s mỗi lần) lớn hơn giả định; tải vẫn thấp hơn nhiều so với 0,715.
+
+\subsubsection{Giản đồ thực thi theo tỉ lệ}
+Hình~\ref{fig:schedtrace} vẽ lại lịch chạy tại thời điểm xấu nhất, khi mọi task chu kỳ cùng đến hạn (các chu kỳ 1\,s, 2\,s, 3\,s trùng nhau mỗi 6\,s) và gói DATA 4\,s cũng đến hạn. Vì chỉ có một CPU, tại mọi thời điểm \emph{đúng một} hàng đang chạy (khối đặc); task sẵn sàng nhưng chưa được CPU vẽ bằng khung nét đứt; task ngủ hoặc chờ chỉ có đường mảnh. Hình được sinh bằng chương trình mô phỏng áp dụng đúng quy tắc của nhân (SysTick 1\,ms, chọn task theo ưu tiên và quét từ id kế tiếp, hoãn chuyển task khi đang khoá lập lịch trong giao dịch I2C).
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\input{figures/sched_trace.tex}}
+\caption{Giản đồ thực thi theo tỉ lệ khi mọi task chu kỳ cùng đến hạn. Khối đặc: đang chạy; khung nét đứt: sẵn sàng, chờ CPU; đường mảnh: bị chặn. Thời gian CPU suy ra từ tốc độ bit (I2C $\approx$80\,kHz, USART 9600 và 115200\,bps), chưa đo bằng DWT. Task T10 (gạch chéo) chỉ giả định 4 đợt gồm 2\,ms CPU và 4\,ms chờ DMA. Đoạn ngắn hơn 0,5\,mm trên hình được vẽ rộng tối thiểu để còn thấy.}\label{fig:schedtrace}
+\end{figure}
+Các điểm đọc được từ hình:
+\begin{itemize}
+\item Tại $t_0$ ZH03B (ưu tiên 4) chạy khoảng 0,1\,ms, rồi task S8 (ưu tiên 4) \emph{giữ CPU khoảng 6,3\,ms} vì \code{usart1\_send} gửi 8 byte bằng vòng chờ cờ TXE ở 9600\,bps; bốn task I2C (ưu tiên 3) phải chờ nên thời điểm lấy mẫu trễ tới khoảng 10\,ms so với đầu chu kỳ, rất nhỏ so với chu kỳ 1\,s.
+\item Các task I2C chạy lần lượt: SHT31 ghi lệnh rồi ngủ 20\,ms, SGP40 ghi lệnh rồi ngủ 35\,ms, BME680 giữ mutex để ghi năm thanh ghi liên tiếp (khoảng 1,8\,ms), BH1750 đọc. Không giao dịch nào chồng nhau vì bus chỉ có một chủ.
+\item BH1750 đặt cờ cảm biến nên Packager thức dậy; lệnh gửi vào hàng đợi làm Monitor (ưu tiên 5) chạy ngay, rồi Gateway (ưu tiên 5) phát khung DATA 38\,B trong khoảng 3,3\,ms. LCD (ưu tiên 2) chỉ chạy khi các task trên đã nhường. Khoảng trống còn lại là Idle (\code{WFI}): trong cửa sổ 45\,ms này CPU rảnh khoảng hai phần ba thời gian dù đang ở thời điểm xấu nhất.
+\end{itemize}
+
+\subsubsection{Thời gian chặn và độ trễ}
+\begin{itemize}
+\item Task S8 (ưu tiên 4) giữ CPU khoảng 6,3\,ms mỗi 2\,s khi gửi lệnh bằng polling, lâu hơn cả khung DATA của Gateway; mọi task ưu tiên 3 bị trễ chừng đó (Hình~\ref{fig:schedtrace}).
+\item Gateway (ưu tiên 5) phát khung bằng polling khoảng 3,3\,ms nên các task thấp hơn bị trễ tối đa chừng đó. ZH03B rút 24--32 byte trong khoảng 64\,B bộ đệm ($\approx$66\,ms ở 9600\,bps) nên vẫn còn dư lớn.
+\item Mỗi giao dịch I2C bọc trong \code{rtos\_sched\_lock}, kéo dài từ khoảng 0,4\,ms (3 byte) đến 2\,ms (đọc 18 byte của BME680); không task nào được chuyển trong lúc đó, nhưng ngắt vẫn chạy.
+\item Độ trễ cảnh báo: cảm biến ($\le$3\,s) + Packager ($\le\sim$4,5\,s) + ESP32 đẩy ngay khi cờ đổi, tức cỡ vài giây, tối đa khoảng 8\,s. Dữ liệu thường: tối đa khoảng $3+4+16=23$\,s. Watchdog IWDG khoảng 6\,s, kick mỗi 2\,s.
+\end{itemize}
+
+\section{Phần mềm cảm biến và hiển thị}\label{sec:sensors}
+Toàn bộ phép tính dùng số nguyên (giá trị nhân 100), không dùng số thực; lệnh và thời gian chuyển đổi được đối chiếu với datasheet \cite{sht31,sgp40,bme680,bh1750}. Cảm biến đo kiểu \emph{one-shot} cần chờ chuyển đổi nên task ngủ trong khoảng đó thay vì giữ CPU và bus.
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.0cm}lXr}\toprule
+Cảm biến & Giao tiếp & Quy trình đo trong code & Chu kỳ\\\midrule
+SHT31 & I2C \code{0x44} & Ghi lệnh \code{0x2400}, chờ 20\,ms, đọc 6 byte (kèm CRC-8) & 1\,s\\
+SGP40 & I2C \code{0x59} & Ghi lệnh \code{0x260F} kèm RH và nhiệt độ bù, chờ 35\,ms, đọc 3 byte & 1\,s\\
+BME680 & I2C \code{0x76}/\code{0x77} & Ghi 5 thanh ghi cấu hình (chế độ forced), chờ 180\,ms, đọc 15 byte từ \code{0x1D} & 3\,s\\
+BH1750 & I2C \code{0x23}/\code{0x5C} & Chế độ liên tục \code{0x10}; đọc 2 byte & 1\,s\\
+Senseair S8 LP & USART1 9600 & Gửi yêu cầu Modbus 8 byte, chờ 80\,ms, đọc 7 byte (cảm biến đo mỗi 4\,s) & 2\,s\\
+ZH03B & USART2 9600 & Cảm biến tự gửi khung; task rút byte và ghép khung & 200\,ms\\\bottomrule
+\end{tabularx}
+\caption{Quy trình đo của sáu cảm biến.}\label{tab:sensors}
+\end{table}
+
+\subsection{I2C bit-bang và dùng chung bus}
+Bus I2C1 được tạo bằng phần mềm trên PB6 (SCL) và PB7 (SDA), open-drain, khoảng 80\,kHz (trễ bằng chuỗi \code{nop} ở 8\,MHz). Chọn bit-bang thay vì ngoại vi I2C để chủ động xử lý treo bus: trước mỗi START, nếu SDA bị slave kéo thấp thì phát 9 xung SCL để slave nhả bus (\code{i2c1\_recover}). Ba hàm cơ bản: \code{i2c1\_write}, \code{i2c1\_read} (master trả ACK mọi byte trừ byte cuối trả NACK rồi STOP) và \code{i2c1\_write\_read} (đọc thanh ghi, dùng Repeated Start). Mỗi giao dịch (0,4--2\,ms tuỳ số byte) bọc trong \code{rtos\_sched\_lock}; ở mức cao hơn, mỗi task cảm biến phải giữ \code{g\_i2c1\_mutex} (chờ tối đa 100\,ms) để giao dịch của task 1--4 không chen nhau.
+
+Cả bốn cảm biến I2C dùng chung chu trình: gửi lệnh đo, \emph{nhả mutex rồi ngủ} trong thời gian chuyển đổi, rồi khoá lại để đọc kết quả. Nhờ vậy các task khác dùng được bus (Hình~\ref{fig:schedtrace}); nếu giữ mutex suốt 20--180\,ms thì bus bị chiếm gần hết thời gian. Cảm biến chưa được phát hiện lúc khởi động được dò lại định kỳ (mỗi 3 chu kỳ, BME680 mỗi 2 chu kỳ) nên có thể cắm nóng; cảm biến vắng mặt không làm treo hệ thống và không đẩy giá trị rác lên đám mây.
+
+\subsection{SHT31, SGP40, BME680, BH1750}
+\paragraph{SHT31} (\code{0x44}) \cite{sht31}: lệnh \code{0x2400} đo một lần ở độ lặp cao, không clock stretching; thời gian đo tối đa 15\,ms nên code chờ 20\,ms. Kết quả 6 byte gồm hai từ 16 bit, mỗi từ kèm CRC-8; gói chỉ được nhận khi cả hai CRC đúng. Với $S_T$, $S_{RH}$ là hai từ thô:
+\begin{equation}
+T_{\times100}=-4500+\frac{17500\,S_T}{65535},\qquad RH_{\times100}=\frac{10000\,S_{RH}}{65535}.
+\end{equation}
+Phép nhân $S_T\cdot17500$ vẫn nằm trong 32 bit. SHT31 là cảm biến duy nhất có tự hồi phục: sau ba chu kỳ lỗi liên tiếp task gọi \code{i2c1\_recover}, gửi soft reset \code{0x30A2} và dò lại.
+
+\paragraph{SGP40} (\code{0x59}) \cite{sgp40}: lệnh \code{0x260F} mang độ ẩm và nhiệt độ dạng thô (ticks, có CRC) để cảm biến tự bù, nên Task SGP40 dùng hai giá trị thô mà Task SHT31 vừa đo (mặc định 25\,\textdegree C, 50\,\%RH khi chưa có). Tín hiệu trả sau 30\,ms (code chờ 35\,ms); datasheet yêu cầu đo đúng nhịp 1\,s, do đó chu kỳ cố định bằng \code{rtos\_delay\_until}. \emph{Mức VOC:} SRAW tỉ lệ với logarit điện trở cảm biến và \emph{giảm} khi có VOC. Nhóm không dùng VOC Index của Sensirion mà dùng heuristic: học giá trị nền bằng trung bình trượt (nhanh trong 120 mẫu đầu, sau đó chậm), so mức giảm của SRAW với nền. Trong 120 mẫu đầu (khoảng 2 phút làm nóng) mức luôn là 0; sau đó giảm từ 7\,\% là mức 1 (FAIR), từ 15\,\% là mức 2 (HIGH). Đây chỉ là mức tương đối, không phải chỉ số VOC chuẩn.
+
+\paragraph{BME680} (\code{0x76}/\code{0x77}) \cite{bme680}: chỉ chấp nhận khi thanh ghi ID \code{0xD0} bằng \code{0x61}; hệ số hiệu chuẩn đọc một lần sau khi phát hiện. Mỗi 3\,s task dùng \emph{forced mode}: ghi năm thanh ghi cấu hình, nhường CPU 180\,ms (lò sưởi 100\,ms cộng thời gian đo ba đại lượng còn lại) rồi đọc 15 byte từ \code{0x1D}. Dữ liệu thô được bù bằng công thức số nguyên của hãng, cho nhiệt độ, áp suất (Pa), độ ẩm và điện trở khí. Chu kỳ 3\,s theo chế độ công suất thấp của Bosch.
+
+\paragraph{BH1750} (\code{0x23}) \cite{bh1750}: bật nguồn \code{0x01}, chế độ liên tục độ phân giải cao \code{0x10} (1\,lx); thời gian đo tối đa 180\,ms nên lần đọc đầu chờ 180\,ms. Giá trị thô 16 bit đổi sang lux theo hệ số 1,2: $E=\mathrm{raw}\cdot10/12$.
+
+\subsection{Senseair S8 LP: CO\texorpdfstring{$_2$}{2} qua Modbus}
+Cảm biến trên mạch là Senseair S8 LP (mã 004-0-0053, khớp nhãn trong Hình~\ref{fig:perf}): module NDIR đo CO$_2$ dải 400--10\,000\,ppm, độ chính xác $\pm40$\,ppm $\pm3\,\%$ giá trị đọc, làm nóng dưới 60\,s, nguồn 4,5--5,25\,V (nên cấp +5\,V) và \emph{chu kỳ đo 4\,s} \cite{s8lp}. Task đọc mỗi 2\,s nên cứ hai lần đọc mới có một giá trị mới, phù hợp với chu kỳ gói DATA 4\,s.
+
+S8 giao tiếp UART 9600\,bps theo Modbus RTU \cite{s8modbus}. Task gửi khung yêu cầu 8 byte \code{FE 04 00 03 00 01 D5 C5} (hàm \code{0x04} Read Input Registers; thanh ghi \code{0x0003} ứng IR4 chứa CO$_2$ tính bằng ppm; CRC16-Modbus byte thấp trước) rồi chờ 80\,ms đọc phản hồi 7 byte; tài liệu cho phép chờ tối đa 180\,ms, nếu trả lời muộn thì chu kỳ đó bỏ lỡ và lần hỏi sau (2\,s) bù. Phản hồi hợp lệ khi ba byte đầu là \code{FE 04 02} và CRC khớp. Địa chỉ \code{0xFE} là ``bất kỳ cảm biến'', tài liệu ghi chỉ dành cho sản xuất/kiểm tra (tr.~9); với liên kết điểm--điểm một cảm biến thì chạy được, còn nối nhiều cảm biến trên một bus phải đổi sang địa chỉ riêng 1--247.
+
+\subsection{ZH03B: bụi PM1/2.5/10}
+ZH03B dùng USART2, 9600\,bps; sau khi bật, task gửi hai lệnh 9 byte (đánh thức, đặt chế độ tự gửi). Cảm biến tự phát khung mỗi giây nên task chỉ rút byte từ bộ đệm vòng mỗi 200\,ms. Khung bắt đầu bằng \code{42 4D}, tiếp theo là hai byte độ dài (\code{0x14} hoặc \code{0x1C}, tức khung 24 hoặc 32 byte) và kết thúc bằng tổng kiểm 16 bit; PM1.0, PM2.5, PM10 lấy từ các byte 10--11, 12--13, 14--15. Việc ghép khung chạy bằng máy trạng thái ba trạng thái (chờ \code{42}, chờ \code{4D}, nhận khung), khung sai độ dài hoặc sai tổng kiểm bị bỏ. Bố cục khung và hai lệnh khởi tạo lấy theo mã nguồn vì không tải được datasheet ZH03B (trang Winsen trả HTTP 403). Trên mạch, 82 khung trong 83,7\,s đều qua tổng kiểm, và các giá trị đọc được (PM1.0/PM2.5/PM10 = 16/21/23\,$\mu$g/m$^3$) giữ đúng thứ tự PM1.0 $\le$ PM2.5 $\le$ PM10, khớp với cách lấy offset ở trên.
+
+\subsection{Điều kiện cảnh báo và màn hình ILI9341}
+Task Monitor đặt cờ cảnh báo khi PM2.5 $>$ 50, CO$_2$ $>$ 1000\,ppm, nhiệt độ $>$ 38\,\textdegree C, hoặc \code{g\_voc\_level} $\ge 2$; khi có cờ, LED ngoài PB9 nháy khoảng 1\,Hz. Phía ESP32 chặn cảnh báo VOC trong 60\,s đầu sau khi bật để tránh báo sai lúc SGP40 làm nóng.
+
+Màn hình 320$\times$240 dùng SPI1 (remap PB3/PB4/PB5, DMA1 kênh 3), PB12 là Data/Command, PB13 là reset. Giao diện gồm tiêu đề tên node và trạng thái gateway, sáu thẻ cảm biến (mỗi thẻ hai giá trị cùng mức đánh giá GOOD/FAIR/HIGH hay DARK/INDOOR/BRIGHT) và chân trang với giờ NTP cùng trạng thái NORMAL/ALARM. Task LCD có ưu tiên thấp nhất (2) vì hiển thị ít khẩn cấp.
+\begin{figure}[H]\centering
+\includegraphics[width=0.38\textwidth]{lcd_node2_alarm.jpg}
+\caption{Màn hình node 2 ở trạng thái \code{ALARM!}: PM2.5 và CO$_2$ vượt ngưỡng nên số hiển thị đổi màu; BME680 báo \code{OFFLINE} vì không gắn cảm biến này.}\label{fig:lcd}
+\end{figure}
+Mỗi thẻ hiển thị giá trị, đơn vị và mức đánh giá, và cảm biến không có mặt được ghi \code{OFFLINE} thay vì hiện số sai. Khung nền, viền thẻ và nhãn được vẽ một lần lúc khởi động (\code{draw\_static\_layout}). Mỗi lần làm mới (khi Packager đặt cờ \code{SYS\_EVT\_LCD\_REFRESH} hoặc sau 1000\,ms) task chỉ vẽ lại các giá trị: số được đệm đủ độ rộng trường nên đè lên số cũ mà không phải xoá thẻ. Với mỗi ký tự, \code{ili9341.c} dựng ảnh điểm từ font 5$\times$7 (phóng 2 lần, tối đa 192 điểm, 384\,B trên ngăn xếp), gửi lệnh đặt cửa sổ bằng SPI polling, rồi đẩy ảnh qua DMA và ngủ chờ cờ hoàn tất. Đo bằng DWT, task LCD dùng trung bình 94,7\,ms CPU mỗi giây (9,5\,\%), phần lớn do dựng ảnh điểm và gửi lệnh từng ký tự (mục~\ref{sec:cmp}).

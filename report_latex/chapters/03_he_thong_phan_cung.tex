@@ -1,0 +1,82 @@
+\chapter{Thiết kế hệ thống và phần cứng}\label{ch:system}
+
+\section{Kiến trúc tổng thể}
+Hai node STM32F103 giống nhau (\code{NODE\_ID} đọc từ jumper PB15) nối điểm--điểm với hai cổng UART riêng của ESP32; ESP32 đẩy dữ liệu lên ThingsBoard qua Wi-Fi/HTTPS (cổng 443).
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=1.1cm,
+ box/.style={draw,rounded corners,minimum width=2.6cm,minimum height=1cm,align=center,font=\small},
+ >={Stealth}]
+\node[box] (s) {6 cảm biến\\I2C / UART};
+\node[box,right=of s] (n1) {STM32F103\\RTOS, 11 task};
+\node[box,right=of n1] (esp) {ESP32\\FreeRTOS};
+\node[box,right=of esp] (tb) {ThingsBoard};
+\draw[->] (s)--(n1);
+\draw[->] (n1)--node[above,font=\scriptsize]{USART3}node[below,font=\scriptsize]{115200}(esp);
+\draw[->] (esp)--node[above,font=\scriptsize]{HTTPS}(tb);
+\draw[->,dashed] (esp.south) -- ++(0,-0.7) -| node[below,pos=.25,font=\scriptsize]{ACK/PONG + giờ NTP} (n1.south);
+\end{tikzpicture}
+\caption{Sơ đồ khối hệ thống (mỗi node một cổng UART của ESP32).}
+\end{figure}
+
+\section{Yêu cầu thiết kế}\label{sec:req}
+Từ mục tiêu ở Chương~\ref{ch:intro}, nhóm cụ thể hoá thành các yêu cầu kiểm chứng được trong Bảng~\ref{tab:req}. Cột cuối chỉ nơi báo cáo trình bày thiết kế hoặc bằng chứng.
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.6cm}Xl}\toprule
+Yêu cầu & Chỉ tiêu & Xem tại\\\midrule
+\multicolumn{3}{l}{\emph{Chức năng}}\\
+Đo sáu đại lượng & SHT31, SGP40, BME680, BH1750 (I2C); S8, ZH03B (UART); chu kỳ theo datasheet & Ch.~\ref{ch:sw}, \ref{ch:exp}\\
+Hiển thị cục bộ & Sáu thẻ số liệu, trạng thái gateway, giờ; làm mới theo sự kiện hoặc 1\,s & Ch.~\ref{ch:sw}\\
+Cảnh báo cục bộ & PM2.5 $>$ 50, CO$_2$ $>$ 1000\,ppm, T $>$ 38\,\textdegree C, VOC mức cao; LED ngoài nháy $\sim$1\,Hz & Ch.~\ref{ch:sw}\\
+Truyền về gateway & Khung có CRC16; DATA mỗi 4\,s; gateway phản hồi ACK & Ch.~\ref{ch:comm}, \ref{ch:exp}\\
+Đưa lên đám mây & HTTPS trả 200; 16\,s/lần (demo) và đẩy ngay khi cảnh báo đổi & Ch.~\ref{ch:comm}, \ref{ch:exp}\\
+Nhiều node & Phân biệt bằng \code{NODE\_ID} đọc từ PB15 & Mục~\ref{sec:hw}\\
+\multicolumn{3}{l}{\emph{Phi chức năng}}\\
+Task không cản trở nhau & Bus I2C tuần tự hoá bằng mutex; ưu tiên theo mức cần phản ứng; tải CPU đo được $\approx$15,8\,\% & Ch.~\ref{ch:sw}, \ref{ch:concl}\\
+Phát hiện mất liên kết & PING 3\,s; offline khi $>$ 9\,s không có phản hồi & Ch.~\ref{ch:comm}\\
+Không treo âm thầm & IWDG $\sim$6\,s; kick mỗi 2\,s khi ba task lõi còn sống & Ch.~\ref{ch:sw}\\
+Kiểm soát tài nguyên & Không HAL/CMSIS/thư viện chuẩn, không số thực & Ch.~\ref{ch:sw}\\
+Cảm biến vắng mặt & Không đẩy lên cloud, không kéo trung bình về 0 & Ch.~\ref{ch:comm}, \ref{ch:exp}\\\bottomrule
+\end{tabularx}
+\caption{Yêu cầu thiết kế và chỉ tiêu kiểm chứng.}\label{tab:req}
+\end{table}
+
+\section{Quyết định thiết kế}
+\textbf{UART điểm--điểm} thay vì bus chung (đơn giản; nhiều node hơn thì dùng RS485/Modbus RTU, chưa xây). \textbf{HTTPS thay MQTT} vì cổng 1883/8883 của máy chủ bị chặn (sau Cloudflare), chỉ 80/443 thông. \textbf{ESP32 trả ACK/PONG trước khi đẩy cloud}, nên mất Wi-Fi thì node vẫn thấy gateway online.
+
+\section{Chuỗi chu kỳ}
+Lấy mẫu: SHT31/SGP40/BH1750 mỗi 1\,s, BME680 3\,s, S8 2\,s, ZH03B tự gửi 1\,s (theo datasheet; SGP40 cần đúng 1\,s, BME680 Low Power 3\,s). STM $\to$ ESP: DATA mỗi 4\,s (lớn hơn chu kỳ chậm nhất 3\,s). ESP $\to$ cloud: 16\,s (trung bình 4 gói) và đẩy ngay khi cờ cảnh báo đổi (chu kỳ demo; thực tế đề xuất 60\,s). PING mỗi 3\,s, offline sau 9\,s để phát hiện mất liên kết. Sơ đồ thời gian ở Hình~\ref{fig:cloudtiming}.
+
+\section{Thiết kế phần cứng}\label{sec:hw}
+\subsection{Vi điều khiển và xung nhịp}
+STM32F103 (Cortex-M3), HSI 8\,MHz, không PLL. 
+Thông số chip lấy theo ST-Link đọc từ board: mã thiết bị (\code{DEV\_ID}) \code{0x414}, thuộc nhóm STM32F103 mật độ cao, bộ nhớ flash 256\,KB (giá trị IDCODE đầy đủ \code{0x10010414}). Firmware chỉ dùng khoảng 17\,KB flash; tệp liên kết \code{linker.ld} khai báo bảo thủ 64\,KB flash và 20\,KB RAM, nên chương trình không phụ thuộc vào phần bộ nhớ dư của chip.
+\subsection{Cảm biến và bảng chân}\label{sec:pins}
+Sáu cảm biến (SHT31 0x44, SGP40 0x59, BME680 0x76/0x77, BH1750 0x23 trên I2C; Senseair S8 và Winsen ZH03B trên UART) cùng màn hình ILI9341 2,4" 320$\times$240 (SPI1 + DMA) được nối theo Bảng~\ref{tab:pins}; quy trình đo từng cảm biến ở Chương~\ref{ch:sw}.
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{lp{5cm}X}\toprule
+Ngoại vi & Chân & Thiết bị\\\midrule
+USART1 (9600) & PA9 TX, PA10 RX & Senseair S8\\
+USART2 (9600) & PA2 TX, PA3 RX & ZH03B\\
+USART3 (115200) & PB10 TX, PB11 RX, PB1 DE/RE & ESP32 (RS485 DE/RE)\\
+I2C bit-bang & PB6 SCL, PB7 SDA & SHT31, SGP40, BME680, BH1750\\
+SPI1 (remap) & PB3 SCK, PB5 MOSI, PB4 CS, PB12 DC, PB13 RST & ILI9341\\
+Đèn nền / LED & PB8 / PB9 (cảnh báo), PC13 (trạng thái) & GPIO + ngắt TIM4 / LED ngoài / active LOW\\
+Nút, \code{NODE\_ID} & PA0 (EXTI0), PB15 & Wake/độ sáng; GND = 1, hở = 2\\\bottomrule
+\end{tabularx}
+\caption{Ánh xạ chân tóm tắt (từ mcal/*.c).}\label{tab:pins}
+\end{table}
+\subsection{Nguồn và sơ đồ nguyên lý}
+Pin $\to$ TP4056 $\to$ boost XT3608 (+5\,V) $\to$ AMS1117 (+3,3\,V). Sơ đồ nguyên lý mức khối vẽ bằng KiCad (Hình~\ref{fig:kicad}) gồm năm khối: nguồn, MCU, cảm biến I2C, cảm biến UART 5\,V và màn hình, cổng gateway.
+\begin{figure}[p]\centering
+\includegraphics[angle=90,height=0.82\textheight]{kicad_schematic.pdf}
+\caption{Sơ đồ nguyên lý mức khối của node (KiCad).}\label{fig:kicad}
+\end{figure}
+\begin{figure}[H]\centering
+\begin{subfigure}{0.31\textwidth}\includegraphics[width=\textwidth]{hardware_setup.jpg}\caption{Bộ demo: STM32 (Blue Pill), ESP32 trên breadboard và màn hình TFT (node 2).}\end{subfigure}\hfill
+\begin{subfigure}{0.31\textwidth}\includegraphics[width=\textwidth]{node_closeup_front.jpg}\caption{Mặt trước mạch hàn: S8, ZH03B, BH1750, SHT31, TP4056.}\end{subfigure}\hfill
+\begin{subfigure}{0.31\textwidth}\includegraphics[width=\textwidth]{node_back_wiring.jpg}\caption{Mặt sau: dây nối và pin Li-ion.}\end{subfigure}
+\caption{Bộ demo và mạch cảm biến hàn trên board đục lỗ.}\label{fig:perf}
+\end{figure}
+\subsection{Đèn nền, LED và nút}
+PB8 điều khiển đèn nền bằng GPIO, ngắt TIM4 (Update/CC3) bật/tắt ở 2\,kHz, 4000 bước; kênh PWM phần cứng TIM4\_CH3 không sáng trên board này (chưa rõ nguyên nhân). Nút PA0 (EXTI0) đánh thức và đổi độ sáng 100--60--30--15\,\%. LED PB9 (330\,$\Omega$) nháy $\sim$1\,Hz khi có cảnh báo. IWDG $\sim$6\,s.
